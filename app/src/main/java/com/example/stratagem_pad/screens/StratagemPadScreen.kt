@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
 import android.os.BatteryManager
+import android.view.HapticFeedbackConstants
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -55,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
@@ -80,9 +83,19 @@ import kotlin.math.roundToInt
 ============================================================ */
 
 private val DefaultYellow = Color(0xFFF4C900)
+private val DefensiveGreen = Color(0xFF6B8E55)
 private val AlertRed = Color(0xFFFF2222)
 private val EquipmentBlue = Color(0xFF4CAFC8)
+private val MissionBlue = Color(0xFF1B6093)
 private val Panel = Color(0xE00A0B0A)
+
+/* ============================================================
+   VIBRATION TYPE
+============================================================ */
+
+private enum class VibrationType {
+    CLICK, SUCCESS, ERROR
+}
 
 /* ============================================================
    STRATAGEM DATA & JSON LOADER
@@ -126,7 +139,17 @@ private data class SoundEffects(
     val inputBeepId: Int,
     val errorBuzzId: Int,
     val eagleVoiceIds: List<Int>,
+    val eagleRearmVoiceIds: List<Int>,
     val equipmentVoiceIds: List<Int>,
+    val equipmentMissionVoiceIds: List<Int>,
+    val sentryVoiceId: Int,
+    val autocannonSentryVoiceId: Int,
+    val rocketSentryVoiceId: Int,
+    val mortarSentryVoiceId: Int,
+    val teslaTowerVoiceId: Int,
+    val flameSentryVoiceId: Int,
+    val resupplyVoiceId: Int,
+    val sosVoiceIds: List<Int>,
     val minefieldVoiceId: Int,
     val nonLethalVoiceId: Int,
     val smokeScreenVoiceId: Int,
@@ -139,7 +162,9 @@ private data class SoundEffects(
     val orbitalStrikeVoiceId: Int,
     val orbitalStrikeIncomingVoiceId: Int,
     val hellbombVoiceIds: List<Int>,
-    val reinforcementsVoiceIds: List<Int>
+    val reinforcementsVoiceIds: List<Int>,
+    val hellbombDirectId: Int,
+    val extraVoiceId: Int
 )
 
 private fun createSoundEffects(context: Context): SoundEffects {
@@ -155,45 +180,75 @@ private fun createSoundEffects(context: Context): SoundEffects {
 
     val beepResId = context.resources.getIdentifier("stratagem_beep", "raw", context.packageName)
     val errorResId = context.resources.getIdentifier("stratagem_error", "raw", context.packageName)
+    val sentryResId = context.resources.getIdentifier("sending_down_sentry", "raw", context.packageName)
+    val autocannonSentryResId = context.resources.getIdentifier("sending_down_autocannon_sentry", "raw", context.packageName)
+    val rocketSentryResId = context.resources.getIdentifier("sending_down_rocket_sentry", "raw", context.packageName)
+    val mortarSentryResId = context.resources.getIdentifier("sending_down_mortar_sentry", "raw", context.packageName)
+    val teslaTowerResId = context.resources.getIdentifier("sending_down_tesla_tower", "raw", context.packageName)
+    val flameSentryResId = context.resources.getIdentifier("sending_down_flame_sentry", "raw", context.packageName)
+    val resupplyResId = context.resources.getIdentifier("going_supply_beacon", "raw", context.packageName)
     val minefieldResId = context.resources.getIdentifier("minefield_deploy", "raw", context.packageName)
     val nonLethalResId = context.resources.getIdentifier("deploying_non_lethal", "raw", context.packageName)
-    val smokeScreenResId = context.resources.getIdentifier("deploying_smoke_screen", "raw", context.packageName)
-    val weaponEmplacementResId = context.resources.getIdentifier("deploying_weapon_emplacement", "raw", context.packageName)
-    val orbitalLaserResId = context.resources.getIdentifier("engaging_orbital_laser", "raw", context.packageName)
-    val gasStrikeResId = context.resources.getIdentifier("firing_gas_strike", "raw", context.packageName)
-    val gasStrikeIncomingResId = context.resources.getIdentifier("gas_strike_incoming", "raw", context.packageName)
-    val orbitalBarrageResId = context.resources.getIdentifier("firing_orbital_barrage", "raw", context.packageName)
-    val orbitalBarrageIncomingResId = context.resources.getIdentifier("orbital_barrage_incoming", "raw", context.packageName)
-    val orbitalStrikeResId = context.resources.getIdentifier("firing_orbital_strike", "raw", context.packageName)
-    val orbitalStrikeIncomingResId = context.resources.getIdentifier("orbital_strike_incoming", "raw", context.packageName)
+    val smokeScreenResIdVal = context.resources.getIdentifier("deploying_smoke_screen", "raw", context.packageName)
+    val weaponEmplacementResIdVal = context.resources.getIdentifier("deploying_weapon_emplacement", "raw", context.packageName)
+    val orbitalLaserResIdVal = context.resources.getIdentifier("engaging_orbital_laser", "raw", context.packageName)
+    val gasStrikeResIdVal = context.resources.getIdentifier("firing_gas_strike", "raw", context.packageName)
+    val gasStrikeIncomingResIdVal = context.resources.getIdentifier("gas_strike_incoming", "raw", context.packageName)
+    val orbitalBarrageResIdVal = context.resources.getIdentifier("firing_orbital_barrage", "raw", context.packageName)
+    val orbitalBarrageIncomingResIdVal = context.resources.getIdentifier("orbital_barrage_incoming", "raw", context.packageName)
+    val orbitalStrikeResIdVal = context.resources.getIdentifier("firing_orbital_strike", "raw", context.packageName)
+    val orbitalStrikeIncomingResIdVal = context.resources.getIdentifier("orbital_strike_incoming", "raw", context.packageName)
+    val extraResId = context.resources.getIdentifier("extra", "raw", context.packageName)
 
     val inputBeepId = if (beepResId != 0) soundPool.load(context, beepResId, 1) else 0
     val errorBuzzId = if (errorResId != 0) soundPool.load(context, errorResId, 1) else 0
+    val sentryVoiceId = if (sentryResId != 0) soundPool.load(context, sentryResId, 1) else 0
+    val autocannonSentryVoiceId = if (autocannonSentryResId != 0) soundPool.load(context, autocannonSentryResId, 1) else 0
+    val rocketSentryVoiceId = if (rocketSentryResId != 0) soundPool.load(context, rocketSentryResId, 1) else 0
+    val mortarSentryVoiceId = if (mortarSentryResId != 0) soundPool.load(context, mortarSentryResId, 1) else 0
+    val teslaTowerVoiceId = if (teslaTowerResId != 0) soundPool.load(context, teslaTowerResId, 1) else 0
+    val flameSentryVoiceId = if (flameSentryResId != 0) soundPool.load(context, flameSentryResId, 1) else 0
+    val resupplyVoiceId = if (resupplyResId != 0) soundPool.load(context, resupplyResId, 1) else 0
     val minefieldVoiceId = if (minefieldResId != 0) soundPool.load(context, minefieldResId, 1) else 0
     val nonLethalVoiceId = if (nonLethalResId != 0) soundPool.load(context, nonLethalResId, 1) else 0
-    val smokeScreenVoiceId = if (smokeScreenResId != 0) soundPool.load(context, smokeScreenResId, 1) else 0
-    val weaponEmplacementVoiceId = if (weaponEmplacementResId != 0) soundPool.load(context, weaponEmplacementResId, 1) else 0
-    val orbitalLaserVoiceId = if (orbitalLaserResId != 0) soundPool.load(context, orbitalLaserResId, 1) else 0
-    val gasStrikeVoiceId = if (gasStrikeResId != 0) soundPool.load(context, gasStrikeResId, 1) else 0
-    val gasStrikeIncomingVoiceId = if (gasStrikeIncomingResId != 0) soundPool.load(context, gasStrikeIncomingResId, 1) else 0
-    val orbitalBarrageVoiceId = if (orbitalBarrageResId != 0) soundPool.load(context, orbitalBarrageResId, 1) else 0
-    val orbitalBarrageIncomingVoiceId = if (orbitalBarrageIncomingResId != 0) soundPool.load(context, orbitalBarrageIncomingResId, 1) else 0
-    val orbitalStrikeVoiceId = if (orbitalStrikeResId != 0) soundPool.load(context, orbitalStrikeResId, 1) else 0
-    val orbitalStrikeIncomingVoiceId = if (orbitalStrikeIncomingResId != 0) soundPool.load(context, orbitalStrikeIncomingResId, 1) else 0
+    val smokeScreenVoiceId = if (smokeScreenResIdVal != 0) soundPool.load(context, smokeScreenResIdVal, 1) else 0
+    val weaponEmplacementVoiceId = if (weaponEmplacementResIdVal != 0) soundPool.load(context, weaponEmplacementResIdVal, 1) else 0
+    val orbitalLaserVoiceId = if (orbitalLaserResIdVal != 0) soundPool.load(context, orbitalLaserResIdVal, 1) else 0
+    val gasStrikeVoiceId = if (gasStrikeResIdVal != 0) soundPool.load(context, gasStrikeResIdVal, 1) else 0
+    val gasStrikeIncomingVoiceId = if (gasStrikeIncomingResIdVal != 0) soundPool.load(context, gasStrikeIncomingResIdVal, 1) else 0
+    val orbitalBarrageVoiceId = if (orbitalBarrageResIdVal != 0) soundPool.load(context, orbitalBarrageResIdVal, 1) else 0
+    val orbitalBarrageIncomingVoiceId = if (orbitalBarrageIncomingResIdVal != 0) soundPool.load(context, orbitalBarrageIncomingResIdVal, 1) else 0
+    val orbitalStrikeVoiceId = if (orbitalStrikeResIdVal != 0) soundPool.load(context, orbitalStrikeResIdVal, 1) else 0
+    val orbitalStrikeIncomingVoiceId = if (orbitalStrikeIncomingResIdVal != 0) soundPool.load(context, orbitalStrikeIncomingResIdVal, 1) else 0
+    val extraVoiceId = if (extraResId != 0) soundPool.load(context, extraResId, 1) else 0
 
-    // Reinforcements Voice Lines using direct R.raw bindings matching your exact resource filenames
-    val reinforcementsVoiceIds = listOf(
-        soundPool.load(context, com.example.stratagem_pad.R.raw.request_approved_reinforcments_have_been_launched, 1),
-        soundPool.load(context, com.example.stratagem_pad.R.raw.request_approved_reinforcments_on_the_way, 1)
+    val sosFileNames = listOf(
+        "sos_1",
+        "sos_2"
     )
 
-    // Hellbomb Voice Lines using direct R.raw bindings
+    val sosVoiceIds = sosFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
+    val reinforcementsFileNames = listOf(
+        "request_approved_reinforcments_have_been_launched",
+        "request_approved_reinforcments_on_the_way"
+    )
+
+    val reinforcementsVoiceIds = reinforcementsFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
     val hellbombVoiceIds = listOf(
         soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_deploying_now, 1),
         soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_on_its_way, 1)
     )
 
-    // Eagle 1 Voice Lines
+    val hellbombDirectId = soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_deploying_now, 1)
+
     val eagleFileNames = listOf(
         "eagle_attack_underway",
         "eagle_democracy_on_its_way",
@@ -207,7 +262,18 @@ private fun createSoundEffects(context: Context): SoundEffects {
         if (resId != 0) soundPool.load(context, resId, 1) else null
     }
 
-    // Equipment Voice Lines
+    val eagleRearmFileNames = listOf(
+        "eagle_rearming_be_back_shortly",
+        "eagle_leaving_combat_zone_to_resupply",
+        "eagle_withdrawing_to_rearm",
+        "eagle_returning_to_destroyer_to_resuply"
+    )
+
+    val eagleRearmVoiceIds = eagleRearmFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
     val equipmentFileNames = listOf(
         "equipment_package_1",
         "equipment_package_2",
@@ -219,12 +285,32 @@ private fun createSoundEffects(context: Context): SoundEffects {
         if (resId != 0) soundPool.load(context, resId, 1) else null
     }
 
+    val equipmentMissionFileNames = listOf(
+        "equipment_package_1",
+        "equipment_package_2"
+    )
+
+    val equipmentMissionVoiceIds = equipmentMissionFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
     return SoundEffects(
         soundPool,
         inputBeepId,
         errorBuzzId,
         eagleVoiceIds,
+        eagleRearmVoiceIds,
         equipmentVoiceIds,
+        equipmentMissionVoiceIds,
+        sentryVoiceId,
+        autocannonSentryVoiceId,
+        rocketSentryVoiceId,
+        mortarSentryVoiceId,
+        teslaTowerVoiceId,
+        flameSentryVoiceId,
+        resupplyVoiceId,
+        sosVoiceIds,
         minefieldVoiceId,
         nonLethalVoiceId,
         smokeScreenVoiceId,
@@ -237,7 +323,9 @@ private fun createSoundEffects(context: Context): SoundEffects {
         orbitalStrikeVoiceId,
         orbitalStrikeIncomingVoiceId,
         hellbombVoiceIds,
-        reinforcementsVoiceIds
+        reinforcementsVoiceIds,
+        hellbombDirectId,
+        extraVoiceId
     )
 }
 
@@ -248,14 +336,55 @@ private fun createSoundEffects(context: Context): SoundEffects {
 @Composable
 fun StratagemPadScreen() {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     val allStratagems = remember { loadStratagemsFromAssets(context) }
     val sounds = remember { createSoundEffects(context) }
 
+    // Persistent MediaPlayer reference to manage long tracks/anthems
+    var activeMediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    var activeNavigationTab by remember { mutableStateOf("STRATAGEMS") }
+
     DisposableEffect(Unit) {
         onDispose {
             sounds.soundPool.release()
+            activeMediaPlayer?.release()
+            activeMediaPlayer = null
+        }
+    }
+
+    fun triggerVibration(type: VibrationType) {
+        when (type) {
+            VibrationType.CLICK -> view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            VibrationType.SUCCESS -> {
+                scope.launch {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    delay(80)
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+            VibrationType.ERROR -> {
+                scope.launch {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    delay(50)
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    delay(50)
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+        }
+    }
+
+    fun stopLongAudio() {
+        runCatching {
+            activeMediaPlayer?.let {
+                if (it.isPlaying) {
+                    it.stop()
+                }
+                it.release()
+            }
+            activeMediaPlayer = null
         }
     }
 
@@ -271,29 +400,89 @@ fun StratagemPadScreen() {
         }
     }
 
+    fun playLongAudio(resName: String) {
+        runCatching {
+            stopLongAudio()
+            val resId = context.resources.getIdentifier(resName, "raw", context.packageName)
+            if (resId != 0) {
+                val mediaPlayer = MediaPlayer.create(context, resId)
+                mediaPlayer?.setOnCompletionListener { mp ->
+                    mp.release()
+                    if (activeMediaPlayer == mp) {
+                        activeMediaPlayer = null
+                    }
+                }
+                activeMediaPlayer = mediaPlayer
+                mediaPlayer?.start()
+            }
+        }
+    }
+
     fun playRandomEagleVoice() {
         if (sounds.eagleVoiceIds.isNotEmpty()) {
             val randomVoiceId = sounds.eagleVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomEagleRearmVoice() {
+        if (sounds.eagleRearmVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.eagleRearmVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomEquipmentVoice() {
         if (sounds.equipmentVoiceIds.isNotEmpty()) {
             val randomVoiceId = sounds.equipmentVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomMissionEquipmentVoice() {
+        if (sounds.equipmentMissionVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.equipmentMissionVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+        }
+    }
+
+    fun playSpecificSentryVoice(nameLower: String) {
+        val voiceIdToPlay = when {
+            nameLower.contains("autocannon") && sounds.autocannonSentryVoiceId != 0 -> sounds.autocannonSentryVoiceId
+            (nameLower.contains("rocket") || nameLower.contains("mls")) && sounds.rocketSentryVoiceId != 0 -> sounds.rocketSentryVoiceId
+            nameLower.contains("mortar") && sounds.mortarSentryVoiceId != 0 -> sounds.mortarSentryVoiceId
+            nameLower.contains("tesla") && sounds.teslaTowerVoiceId != 0 -> sounds.teslaTowerVoiceId
+            (nameLower.contains("flame") || nameLower.contains("flam")) && sounds.flameSentryVoiceId != 0 -> sounds.flameSentryVoiceId
+            else -> sounds.sentryVoiceId
+        }
+
+        if (voiceIdToPlay != 0) {
+            sounds.soundPool.play(voiceIdToPlay, 1.0f, 1.0f, 3, 0, 1f)
+        }
+    }
+
+    fun playResupplyVoice() {
+        if (sounds.resupplyVoiceId != 0) {
+            sounds.soundPool.play(sounds.resupplyVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomSosVoice() {
+        if (sounds.sosVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.sosVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playMinefieldVoice() {
         if (sounds.minefieldVoiceId != 0) {
-            sounds.soundPool.play(sounds.minefieldVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.minefieldVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playNonLethalVoice() {
         if (sounds.nonLethalVoiceId != 0) {
-            sounds.soundPool.play(sounds.nonLethalVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.nonLethalVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -303,19 +492,19 @@ fun StratagemPadScreen() {
             sounds.smokeScreenVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playWeaponEmplacementVoice() {
         if (sounds.weaponEmplacementVoiceId != 0) {
-            sounds.soundPool.play(sounds.weaponEmplacementVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.weaponEmplacementVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playOrbitalLaserVoice() {
         if (sounds.orbitalLaserVoiceId != 0) {
-            sounds.soundPool.play(sounds.orbitalLaserVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.orbitalLaserVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -325,7 +514,7 @@ fun StratagemPadScreen() {
             sounds.gasStrikeIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -335,7 +524,7 @@ fun StratagemPadScreen() {
             sounds.orbitalBarrageIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -345,23 +534,29 @@ fun StratagemPadScreen() {
             sounds.orbitalStrikeIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomHellbombVoice() {
         if (sounds.hellbombVoiceIds.isNotEmpty()) {
             val randomVoiceId = sounds.hellbombVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomReinforcementsVoice() {
         if (sounds.reinforcementsVoiceIds.isNotEmpty()) {
             val randomVoiceId = sounds.reinforcementsVoiceIds.random()
-            android.util.Log.d("SoundTest", "Playing voice ID: $randomVoiceId")
-            val streamId = sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
-            android.util.Log.d("SoundTest", "Stream ID returned: $streamId (if 0, sound failed to load)")
+            android.util.Log.d("SoundTest", "Playing reinforcement SoundPool ID: $randomVoiceId")
+            val streamId = sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            android.util.Log.d("SoundTest", "Reinforcement Stream ID returned: $streamId")
+        }
+    }
+
+    fun playExtraVoice() {
+        if (sounds.extraVoiceId != 0) {
+            sounds.soundPool.play(sounds.extraVoiceId, 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -371,7 +566,6 @@ fun StratagemPadScreen() {
     var selectedFilter by remember { mutableStateOf("ALL") }
     var currentInputCode by remember { mutableStateOf("") }
 
-    // DYNAMIC COLOR RESOLUTION (ONLY ON EXACT CODE COMPLETION)
     val targetThemeColor = remember(currentInputCode, allStratagems) {
         val completed = allStratagems.find { it.code == currentInputCode }
         when {
@@ -379,6 +573,10 @@ fun StratagemPadScreen() {
                     completed?.type.equals("ORBITAL", ignoreCase = true) -> AlertRed
 
             completed?.type.equals("EQUIPMENT", ignoreCase = true) -> EquipmentBlue
+
+            completed?.type.equals("MISSION", ignoreCase = true) -> MissionBlue
+
+            completed?.type.equals("DEFENSIVE", ignoreCase = true) -> DefensiveGreen
 
             else -> DefaultYellow
         }
@@ -390,12 +588,10 @@ fun StratagemPadScreen() {
         label = "HudThemeColor"
     )
 
-    // Derived Color Shades
     val activeMuted = activeColor.copy(alpha = 0.52f)
     val activeLine = activeColor.copy(alpha = 0.72f)
     val activeArrowPanel = activeColor.copy(alpha = 0.08f)
 
-    // Error Animations
     val shakeOffset = remember { Animatable(0f) }
     val redFlashAlpha = remember { Animatable(0f) }
 
@@ -408,6 +604,7 @@ fun StratagemPadScreen() {
     }
 
     fun triggerErrorEffect() {
+        triggerVibration(VibrationType.ERROR)
         playErrorSound()
 
         scope.launch {
@@ -435,6 +632,9 @@ fun StratagemPadScreen() {
     }
 
     fun handleInput(direction: Direction) {
+        // Any new direction input cuts off any currently playing long audio/anthem immediately
+        stopLongAudio()
+
         val newCode = if (currentInputCode.isEmpty()) {
             direction.symbol
         } else {
@@ -450,9 +650,15 @@ fun StratagemPadScreen() {
             currentInputCode = newCode
             val completedStratagem = allStratagems.find { it.code == newCode }
             if (completedStratagem != null) {
+                triggerVibration(VibrationType.SUCCESS)
                 val nameLower = completedStratagem.name.lowercase()
 
-                val isReinforcements = nameLower.contains("reinforcement")
+                val isReinforcements = nameLower.contains("reinforce") && !nameLower.contains("pods")
+                val isEagleRearm = nameLower.contains("rearm")
+                val isSentry = nameLower.contains("sentry") || nameLower.contains("tower")
+                val isResupply = nameLower.contains("resupply")
+                val isSos = nameLower.contains("sos")
+                val isSuperEarthFlag = nameLower.contains("super earth flag")
                 val isHellbomb = nameLower.contains("hellbomb")
                 val isOrbitalPrecision = nameLower.contains("precision strike") || nameLower.contains("orbital precision")
                 val isOrbitalBarrage = nameLower.contains("barrage")
@@ -464,10 +670,46 @@ fun StratagemPadScreen() {
                 val isMinefield = nameLower.contains("mine") || nameLower.contains("minefield")
                 val isSmoke = nameLower.contains("smoke")
                 val isEms = nameLower.contains("ems")
+                val isMissionEquipment = nameLower.contains("tactical video camera") ||
+                        nameLower.contains("seismic probe") ||
+                        nameLower.contains("sssd delivery") ||
+                        nameLower.contains("tectonic drill") ||
+                        nameLower.contains("upload data") ||
+                        nameLower.contains("reinforcement pods") ||
+                        nameLower.contains("aquifer drill") ||
+                        nameLower.contains("portable comms relay") ||
+                        nameLower.contains("prospecting drill") ||
+                        nameLower.contains("hive breaker drill") ||
+                        nameLower.contains("e-711") ||
+                        nameLower.contains("dark fluid vessel") ||
+                        nameLower.contains("cargo container")
+                val isExtraSoundStratagem = nameLower.contains("call in super destroyer") ||
+                        nameLower.contains("seaf artillery")
 
                 when {
+                    isExtraSoundStratagem -> {
+                        playExtraVoice()
+                    }
                     isReinforcements -> {
                         playRandomReinforcementsVoice()
+                    }
+                    isEagleRearm -> {
+                        playRandomEagleRearmVoice()
+                    }
+                    isSentry -> {
+                        playSpecificSentryVoice(nameLower)
+                    }
+                    isResupply -> {
+                        playResupplyVoice()
+                    }
+                    isSos -> {
+                        playRandomSosVoice()
+                    }
+                    isSuperEarthFlag -> {
+                        playLongAudio("super_earth_anthem")
+                    }
+                    isMissionEquipment -> {
+                        playRandomMissionEquipmentVoice()
                     }
                     isHellbomb -> {
                         playRandomHellbombVoice()
@@ -508,6 +750,8 @@ fun StratagemPadScreen() {
                     delay(300)
                     currentInputCode = ""
                 }
+            } else {
+                triggerVibration(VibrationType.CLICK)
             }
         } else {
             currentInputCode = newCode
@@ -562,7 +806,11 @@ fun StratagemPadScreen() {
                     compact = compact,
                     stratagems = filteredStratagems,
                     selectedFilter = selectedFilter,
-                    onFilterSelected = { selectedFilter = it },
+                    onFilterSelected = { filter ->
+                        playBeep()
+                        triggerVibration(VibrationType.CLICK)
+                        selectedFilter = filter
+                    },
                     activeColor = activeColor,
                     activeLine = activeLine
                 )
@@ -575,6 +823,8 @@ fun StratagemPadScreen() {
                     currentInputCode = currentInputCode,
                     onDirectionClick = { direction -> handleInput(direction) },
                     onBackClick = {
+                        playBeep()
+                        triggerVibration(VibrationType.CLICK)
                         if (currentInputCode.isNotEmpty()) {
                             currentInputCode = currentInputCode.trim().split(" ")
                                 .dropLast(1)
@@ -582,6 +832,8 @@ fun StratagemPadScreen() {
                         }
                     },
                     onClearClick = {
+                        playBeep()
+                        triggerVibration(VibrationType.CLICK)
                         currentInputCode = ""
                     },
                     activeColor = activeColor,
@@ -595,6 +847,12 @@ fun StratagemPadScreen() {
                 compact = compact,
                 batteryLevel = batteryLevel,
                 currentTime = currentTime,
+                activeNavigationTab = activeNavigationTab,
+                onTabSelected = { tab ->
+                    playBeep()
+                    triggerVibration(VibrationType.CLICK)
+                    activeNavigationTab = tab
+                },
                 activeColor = activeColor,
                 activeLine = activeLine
             )
@@ -1093,6 +1351,8 @@ private fun BottomSection(
     compact: Boolean,
     batteryLevel: Int,
     currentTime: String,
+    activeNavigationTab: String,
+    onTabSelected: (String) -> Unit,
     activeColor: Color,
     activeLine: Color
 ) {
@@ -1113,9 +1373,30 @@ private fun BottomSection(
                 .padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            NavigationButton(text = "STRATAGEMS", active = true, modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
-            NavigationButton(text = "COMS", modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
-            NavigationButton(text = "STRATAGEM HERO", modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
+            NavigationButton(
+                text = "STRATAGEMS",
+                active = activeNavigationTab == "STRATAGEMS",
+                onClick = { onTabSelected("STRATAGEMS") },
+                modifier = Modifier.weight(1f),
+                compact = compact,
+                activeColor = activeColor
+            )
+            NavigationButton(
+                text = "COMS",
+                active = activeNavigationTab == "COMS",
+                onClick = { onTabSelected("COMS") },
+                modifier = Modifier.weight(1f),
+                compact = compact,
+                activeColor = activeColor
+            )
+            NavigationButton(
+                text = "STRATAGEM HERO",
+                active = activeNavigationTab == "STRATAGEM HERO",
+                onClick = { onTabSelected("STRATAGEM HERO") },
+                modifier = Modifier.weight(1f),
+                compact = compact,
+                activeColor = activeColor
+            )
         }
 
         StatusPanel(compact = compact, batteryLevel = batteryLevel, currentTime = currentTime, activeColor = activeColor)
@@ -1125,8 +1406,9 @@ private fun BottomSection(
 @Composable
 private fun NavigationButton(
     text: String,
-    modifier: Modifier,
     active: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier,
     compact: Boolean,
     activeColor: Color
 ) {
@@ -1134,7 +1416,8 @@ private fun NavigationButton(
         modifier = modifier
             .fillMaxHeight()
             .border(width = 2.dp, color = if (active) activeColor else activeColor.copy(alpha = 0.45f))
-            .background(if (active) activeColor else activeColor.copy(alpha = 0.04f)),
+            .background(if (active) activeColor else activeColor.copy(alpha = 0.04f))
+            .then(if (!active) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -1154,6 +1437,7 @@ private fun NavigationButton(
         )
     }
 }
+
 
 @Composable
 private fun StatusPanel(
@@ -1262,19 +1546,19 @@ private fun HudCornerBrackets(activeColor: Color) {
         val top = 7.dp.toPx()
         val bottom = size.height - 7.dp.toPx()
 
-        // Top Left
+// Top Left
         drawLine(color = activeColor, start = Offset(left, top), end = Offset(left + bracketWidth, top), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(left, top), end = Offset(left, top + bracketHeight), strokeWidth = thickness)
 
-        // Top Right
+// Top Right
         drawLine(color = activeColor, start = Offset(right, top), end = Offset(right - bracketWidth, top), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(right, top), end = Offset(right, top + bracketHeight), strokeWidth = thickness)
 
-        // Bottom Left
+// Bottom Left
         drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left + bracketWidth, bottom), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left, bottom - bracketHeight), strokeWidth = thickness)
 
-        // Bottom Right
+// Bottom Right
         drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right - bracketWidth, bottom), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right, bottom - bracketHeight), strokeWidth = thickness)
     }
