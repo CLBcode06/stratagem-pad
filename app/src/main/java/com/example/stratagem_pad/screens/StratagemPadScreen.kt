@@ -414,25 +414,25 @@ fun StratagemPadScreen() {
 
     fun playRandomEagleVoice() {
         if (sounds.eagleVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.eagleVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.eagleVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomEagleRearmVoice() {
         if (sounds.eagleRearmVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.eagleRearmVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.eagleRearmVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomEquipmentVoice() {
         if (sounds.equipmentVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.equipmentVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.equipmentVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomMissionEquipmentVoice() {
         if (sounds.equipmentMissionVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.equipmentMissionVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.equipmentMissionVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
@@ -446,31 +446,31 @@ fun StratagemPadScreen() {
             else -> sounds.sentryVoiceId
         }
         if (voiceIdToPlay != 0) {
-            sounds.soundPool.play(voiceIdToPlay, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(voiceIdToPlay, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playResupplyVoice() {
         if (sounds.resupplyVoiceId != 0) {
-            sounds.soundPool.play(sounds.resupplyVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.resupplyVoiceId, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomSosVoice() {
         if (sounds.sosVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.sosVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.sosVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playMinefieldVoice() {
         if (sounds.minefieldVoiceId != 0) {
-            sounds.soundPool.play(sounds.minefieldVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.minefieldVoiceId, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playNonLethalVoice() {
         if (sounds.nonLethalVoiceId != 0) {
-            sounds.soundPool.play(sounds.nonLethalVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.nonLethalVoiceId, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
@@ -480,19 +480,19 @@ fun StratagemPadScreen() {
             sounds.smokeScreenVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playWeaponEmplacementVoice() {
         if (sounds.weaponEmplacementVoiceId != 0) {
-            sounds.soundPool.play(sounds.weaponEmplacementVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.weaponEmplacementVoiceId, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playOrbitalLaserVoice() {
         if (sounds.orbitalLaserVoiceId != 0) {
-            sounds.soundPool.play(sounds.orbitalLaserVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.orbitalLaserVoiceId, 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
@@ -502,7 +502,7 @@ fun StratagemPadScreen() {
             sounds.gasStrikeIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
@@ -512,7 +512,7 @@ fun StratagemPadScreen() {
             sounds.orbitalBarrageIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
@@ -522,25 +522,25 @@ fun StratagemPadScreen() {
             sounds.orbitalStrikeIncomingVoiceId.takeIf { it != 0 }
         )
         if (available.isNotEmpty()) {
-            sounds.soundPool.play(available.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomHellbombVoice() {
         if (sounds.hellbombVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.hellbombVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.hellbombVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playRandomReinforcementsVoice() {
         if (sounds.reinforcementsVoiceIds.isNotEmpty()) {
-            sounds.soundPool.play(sounds.reinforcementsVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.reinforcementsVoiceIds.random(), 0.1f, 0.1f, 3, 0, 1f)
         }
     }
 
     fun playExtraVoice() {
         if (sounds.extraVoiceId != 0) {
-            sounds.soundPool.play(sounds.extraVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.extraVoiceId, 1f, 1f, 3, 0, 1f)
         }
     }
 
