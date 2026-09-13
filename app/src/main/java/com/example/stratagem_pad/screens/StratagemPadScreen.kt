@@ -17,6 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,7 +100,7 @@ private enum class VibrationType {
 }
 
 /* ============================================================
-   STRATAGEM DATA & JSON LOADER
+   STRATAGEM & TIPS DATA & JSON LOADERS
 ============================================================ */
 
 @Serializable
@@ -106,6 +108,18 @@ private data class Stratagem(
     val name: String,
     val code: String,
     val type: String
+)
+
+@Serializable
+private data class Tip(
+    val id: String,
+    val category: String,
+    val message: String
+)
+
+@Serializable
+private data class TipsWrapper(
+    val seaf_training_manual_tips: List<Tip>
 )
 
 private fun loadStratagemsFromAssets(context: Context): List<Stratagem> {
@@ -119,11 +133,23 @@ private fun loadStratagemsFromAssets(context: Context): List<Stratagem> {
     }
 }
 
+private fun loadTipsFromAssets(context: Context): List<String> {
+    return runCatching {
+        val jsonString = context.assets.open("helldivers_tips.json")
+            .bufferedReader()
+            .use { it.readText() }
+        val wrapper = Json.decodeFromString<TipsWrapper>(jsonString)
+        wrapper.seaf_training_manual_tips.map { it.message }
+    }.getOrElse {
+        listOf("MINISTRY OF TRUTH: GLORY TO SUPER EARTH!")
+    }
+}
+
 /* ============================================================
    DIRECTION
 ============================================================ */
 
-private enum class Direction(val symbol: String) {
+enum class Direction(val symbol: String) {
     UP("↑"),
     DOWN("↓"),
     LEFT("←"),
@@ -222,11 +248,7 @@ private fun createSoundEffects(context: Context): SoundEffects {
     val orbitalStrikeIncomingVoiceId = if (orbitalStrikeIncomingResIdVal != 0) soundPool.load(context, orbitalStrikeIncomingResIdVal, 1) else 0
     val extraVoiceId = if (extraResId != 0) soundPool.load(context, extraResId, 1) else 0
 
-    val sosFileNames = listOf(
-        "sos_1",
-        "sos_2"
-    )
-
+    val sosFileNames = listOf("sos_1", "sos_2")
     val sosVoiceIds = sosFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
@@ -236,7 +258,6 @@ private fun createSoundEffects(context: Context): SoundEffects {
         "request_approved_reinforcments_have_been_launched",
         "request_approved_reinforcments_on_the_way"
     )
-
     val reinforcementsVoiceIds = reinforcementsFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
@@ -246,7 +267,6 @@ private fun createSoundEffects(context: Context): SoundEffects {
         soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_deploying_now, 1),
         soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_on_its_way, 1)
     )
-
     val hellbombDirectId = soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_deploying_now, 1)
 
     val eagleFileNames = listOf(
@@ -256,7 +276,6 @@ private fun createSoundEffects(context: Context): SoundEffects {
         "eagle_eat_liberty",
         "eagle_coming_in_hot"
     )
-
     val eagleVoiceIds = eagleFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
@@ -268,7 +287,6 @@ private fun createSoundEffects(context: Context): SoundEffects {
         "eagle_withdrawing_to_rearm",
         "eagle_returning_to_destroyer_to_resuply"
     )
-
     val eagleRearmVoiceIds = eagleRearmFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
@@ -279,53 +297,26 @@ private fun createSoundEffects(context: Context): SoundEffects {
         "equipment_package_2",
         "equipment_support_weapon"
     )
-
     val equipmentVoiceIds = equipmentFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
     }
 
-    val equipmentMissionFileNames = listOf(
-        "equipment_package_1",
-        "equipment_package_2"
-    )
-
+    val equipmentMissionFileNames = listOf("equipment_package_1", "equipment_package_2")
     val equipmentMissionVoiceIds = equipmentMissionFileNames.mapNotNull { fileName ->
         val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
         if (resId != 0) soundPool.load(context, resId, 1) else null
     }
 
     return SoundEffects(
-        soundPool,
-        inputBeepId,
-        errorBuzzId,
-        eagleVoiceIds,
-        eagleRearmVoiceIds,
-        equipmentVoiceIds,
-        equipmentMissionVoiceIds,
-        sentryVoiceId,
-        autocannonSentryVoiceId,
-        rocketSentryVoiceId,
-        mortarSentryVoiceId,
-        teslaTowerVoiceId,
-        flameSentryVoiceId,
-        resupplyVoiceId,
-        sosVoiceIds,
-        minefieldVoiceId,
-        nonLethalVoiceId,
-        smokeScreenVoiceId,
-        weaponEmplacementVoiceId,
-        orbitalLaserVoiceId,
-        gasStrikeVoiceId,
-        gasStrikeIncomingVoiceId,
-        orbitalBarrageVoiceId,
-        orbitalBarrageIncomingVoiceId,
-        orbitalStrikeVoiceId,
-        orbitalStrikeIncomingVoiceId,
-        hellbombVoiceIds,
-        reinforcementsVoiceIds,
-        hellbombDirectId,
-        extraVoiceId
+        soundPool, inputBeepId, errorBuzzId, eagleVoiceIds, eagleRearmVoiceIds,
+        equipmentVoiceIds, equipmentMissionVoiceIds, sentryVoiceId, autocannonSentryVoiceId,
+        rocketSentryVoiceId, mortarSentryVoiceId, teslaTowerVoiceId, flameSentryVoiceId,
+        resupplyVoiceId, sosVoiceIds, minefieldVoiceId, nonLethalVoiceId, smokeScreenVoiceId,
+        weaponEmplacementVoiceId, orbitalLaserVoiceId, gasStrikeVoiceId, gasStrikeIncomingVoiceId,
+        orbitalBarrageVoiceId, orbitalBarrageIncomingVoiceId, orbitalStrikeVoiceId,
+        orbitalStrikeIncomingVoiceId, hellbombVoiceIds, reinforcementsVoiceIds,
+        hellbombDirectId, extraVoiceId
     )
 }
 
@@ -340,11 +331,18 @@ fun StratagemPadScreen() {
     val scope = rememberCoroutineScope()
 
     val allStratagems = remember { loadStratagemsFromAssets(context) }
+    val allTips = remember { loadTipsFromAssets(context) }
     val sounds = remember { createSoundEffects(context) }
 
-    // Persistent MediaPlayer reference to manage long tracks/anthems
     var activeMediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var activeNavigationTab by remember { mutableStateOf("STRATAGEMS") }
+
+    val marqueeNews = remember(allTips) {
+        if (allTips.isNotEmpty()) {
+            allTips.joinToString(separator = "     ★     ") { "MINISTRY OF TRUTH BROADCAST: $it" }
+        } else {
+            "MINISTRY OF TRUTH BROADCAST: GLORY TO SUPER EARTH!"
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -379,9 +377,7 @@ fun StratagemPadScreen() {
     fun stopLongAudio() {
         runCatching {
             activeMediaPlayer?.let {
-                if (it.isPlaying) {
-                    it.stop()
-                }
+                if (it.isPlaying) { it.stop() }
                 it.release()
             }
             activeMediaPlayer = null
@@ -408,9 +404,7 @@ fun StratagemPadScreen() {
                 val mediaPlayer = MediaPlayer.create(context, resId)
                 mediaPlayer?.setOnCompletionListener { mp ->
                     mp.release()
-                    if (activeMediaPlayer == mp) {
-                        activeMediaPlayer = null
-                    }
+                    if (activeMediaPlayer == mp) { activeMediaPlayer = null }
                 }
                 activeMediaPlayer = mediaPlayer
                 mediaPlayer?.start()
@@ -420,29 +414,25 @@ fun StratagemPadScreen() {
 
     fun playRandomEagleVoice() {
         if (sounds.eagleVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.eagleVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.eagleVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomEagleRearmVoice() {
         if (sounds.eagleRearmVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.eagleRearmVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.eagleRearmVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomEquipmentVoice() {
         if (sounds.equipmentVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.equipmentVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.equipmentVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomMissionEquipmentVoice() {
         if (sounds.equipmentMissionVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.equipmentMissionVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.equipmentMissionVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -455,7 +445,6 @@ fun StratagemPadScreen() {
             (nameLower.contains("flame") || nameLower.contains("flam")) && sounds.flameSentryVoiceId != 0 -> sounds.flameSentryVoiceId
             else -> sounds.sentryVoiceId
         }
-
         if (voiceIdToPlay != 0) {
             sounds.soundPool.play(voiceIdToPlay, 1.0f, 1.0f, 3, 0, 1f)
         }
@@ -469,8 +458,7 @@ fun StratagemPadScreen() {
 
     fun playRandomSosVoice() {
         if (sounds.sosVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.sosVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.sosVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -540,17 +528,13 @@ fun StratagemPadScreen() {
 
     fun playRandomHellbombVoice() {
         if (sounds.hellbombVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.hellbombVoiceIds.random()
-            sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
+            sounds.soundPool.play(sounds.hellbombVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
     fun playRandomReinforcementsVoice() {
         if (sounds.reinforcementsVoiceIds.isNotEmpty()) {
-            val randomVoiceId = sounds.reinforcementsVoiceIds.random()
-            android.util.Log.d("SoundTest", "Playing reinforcement SoundPool ID: $randomVoiceId")
-            val streamId = sounds.soundPool.play(randomVoiceId, 1.0f, 1.0f, 3, 0, 1f)
-            android.util.Log.d("SoundTest", "Reinforcement Stream ID returned: $streamId")
+            sounds.soundPool.play(sounds.reinforcementsVoiceIds.random(), 1.0f, 1.0f, 3, 0, 1f)
         }
     }
 
@@ -560,7 +544,6 @@ fun StratagemPadScreen() {
         }
     }
 
-    // State
     var batteryLevel by remember { mutableIntStateOf(readBatteryLevel(context)) }
     var currentTime by remember { mutableStateOf(getCurrentTime()) }
     var selectedFilter by remember { mutableStateOf("ALL") }
@@ -571,13 +554,9 @@ fun StratagemPadScreen() {
         when {
             completed?.type.equals("EAGLE", ignoreCase = true) ||
                     completed?.type.equals("ORBITAL", ignoreCase = true) -> AlertRed
-
             completed?.type.equals("EQUIPMENT", ignoreCase = true) -> EquipmentBlue
-
             completed?.type.equals("MISSION", ignoreCase = true) -> MissionBlue
-
             completed?.type.equals("DEFENSIVE", ignoreCase = true) -> DefensiveGreen
-
             else -> DefaultYellow
         }
     }
@@ -615,7 +594,6 @@ fun StratagemPadScreen() {
                     animationSpec = tween(durationMillis = 350, easing = LinearEasing)
                 )
             }
-
             launch {
                 val shakePoints = listOf(-14f, 14f, -10f, 10f, -5f, 5f, 0f)
                 for (point in shakePoints) {
@@ -625,14 +603,12 @@ fun StratagemPadScreen() {
                     )
                 }
             }
-
             delay(150)
             currentInputCode = ""
         }
     }
 
     fun handleInput(direction: Direction) {
-        // Any new direction input cuts off any currently playing long audio/anthem immediately
         stopLongAudio()
 
         val newCode = if (currentInputCode.isEmpty()) {
@@ -687,63 +663,25 @@ fun StratagemPadScreen() {
                         nameLower.contains("seaf artillery")
 
                 when {
-                    isExtraSoundStratagem -> {
-                        playExtraVoice()
-                    }
-                    isReinforcements -> {
-                        playRandomReinforcementsVoice()
-                    }
-                    isEagleRearm -> {
-                        playRandomEagleRearmVoice()
-                    }
-                    isSentry -> {
-                        playSpecificSentryVoice(nameLower)
-                    }
-                    isResupply -> {
-                        playResupplyVoice()
-                    }
-                    isSos -> {
-                        playRandomSosVoice()
-                    }
-                    isSuperEarthFlag -> {
-                        playLongAudio("super_earth_anthem")
-                    }
-                    isMissionEquipment -> {
-                        playRandomMissionEquipmentVoice()
-                    }
-                    isHellbomb -> {
-                        playRandomHellbombVoice()
-                    }
-                    isOrbitalPrecision -> {
-                        playRandomStrikeVoice()
-                    }
-                    isOrbitalBarrage -> {
-                        playRandomBarrageVoice()
-                    }
-                    isOrbitalGas -> {
-                        playRandomGasVoice()
-                    }
-                    isOrbitalLaser -> {
-                        playOrbitalLaserVoice()
-                    }
-                    isWeaponEmplacement -> {
-                        playWeaponEmplacementVoice()
-                    }
-                    isMinefield -> {
-                        playMinefieldVoice()
-                    }
-                    isSmoke -> {
-                        playRandomSmokeVoice()
-                    }
-                    isEms -> {
-                        playNonLethalVoice()
-                    }
-                    completedStratagem.type.equals("EAGLE", ignoreCase = true) -> {
-                        playRandomEagleVoice()
-                    }
-                    completedStratagem.type.equals("EQUIPMENT", ignoreCase = true) -> {
-                        playRandomEquipmentVoice()
-                    }
+                    isExtraSoundStratagem -> playExtraVoice()
+                    isReinforcements -> playRandomReinforcementsVoice()
+                    isEagleRearm -> playRandomEagleRearmVoice()
+                    isSentry -> playSpecificSentryVoice(nameLower)
+                    isResupply -> playResupplyVoice()
+                    isSos -> playRandomSosVoice()
+                    isSuperEarthFlag -> playLongAudio("super_earth_anthem")
+                    isMissionEquipment -> playRandomMissionEquipmentVoice()
+                    isHellbomb -> playRandomHellbombVoice()
+                    isOrbitalPrecision -> playRandomStrikeVoice()
+                    isOrbitalBarrage -> playRandomBarrageVoice()
+                    isOrbitalGas -> playRandomGasVoice()
+                    isOrbitalLaser -> playOrbitalLaserVoice()
+                    isWeaponEmplacement -> playWeaponEmplacementVoice()
+                    isMinefield -> playMinefieldVoice()
+                    isSmoke -> playRandomSmokeVoice()
+                    isEms -> playNonLethalVoice()
+                    completedStratagem.type.equals("EAGLE", ignoreCase = true) -> playRandomEagleVoice()
+                    completedStratagem.type.equals("EQUIPMENT", ignoreCase = true) -> playRandomEquipmentVoice()
                 }
 
                 scope.launch {
@@ -772,11 +710,7 @@ fun StratagemPadScreen() {
             .fillMaxSize()
             .background(
                 brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF171717),
-                        Color(0xFF080909),
-                        Color(0xFF030303)
-                    )
+                    colors = listOf(Color(0xFF171717), Color(0xFF080909), Color(0xFF030303))
                 )
             )
     ) {
@@ -847,12 +781,7 @@ fun StratagemPadScreen() {
                 compact = compact,
                 batteryLevel = batteryLevel,
                 currentTime = currentTime,
-                activeNavigationTab = activeNavigationTab,
-                onTabSelected = { tab ->
-                    playBeep()
-                    triggerVibration(VibrationType.CLICK)
-                    activeNavigationTab = tab
-                },
+                newsText = marqueeNews,
                 activeColor = activeColor,
                 activeLine = activeLine
             )
@@ -1151,7 +1080,7 @@ private fun BlockArrowRow(code: String, compact: Boolean, activeColor: Color) {
     ) {
         directions.forEachIndexed { index, direction ->
             if (index > 0) Spacer(modifier = Modifier.width(arrowSpacing))
-            SmallBlockArrow(direction = direction, modifier = Modifier.width(arrowSize).height(arrowSize), color = activeColor)
+            SmallBlockArrow(direction = direction, modifier = Modifier.width(arrowSize).height(arrowSize), activeColor = activeColor)
         }
     }
 }
@@ -1180,7 +1109,7 @@ private fun createRightArrowPath(width: Float, height: Float): Path {
 }
 
 @Composable
-private fun SmallBlockArrow(direction: Direction, modifier: Modifier, color: Color) {
+private fun SmallBlockArrow(direction: Direction, modifier: Modifier, activeColor: Color) {
     Canvas(modifier = modifier) {
         val degrees = when (direction) {
             Direction.RIGHT -> 0f
@@ -1188,9 +1117,8 @@ private fun SmallBlockArrow(direction: Direction, modifier: Modifier, color: Col
             Direction.LEFT -> 180f
             Direction.UP -> 270f
         }
-
         drawContext.transform.rotate(degrees = degrees, pivot = center)
-        drawPath(path = createRightArrowPath(size.width, size.height), color = color)
+        drawPath(path = createRightArrowPath(size.width, size.height), color = activeColor)
     }
 }
 
@@ -1307,7 +1235,6 @@ private fun DirectionButton(
                 Direction.LEFT -> 180f
                 Direction.UP -> 270f
             }
-
             drawContext.transform.rotate(degrees = degrees, pivot = center)
             drawPath(path = createRightArrowPath(size.width, size.height), color = activeColor)
         }
@@ -1343,7 +1270,7 @@ private fun ControlButton(
 }
 
 /* ============================================================
-   BOTTOM SECTION & STATUS
+   BOTTOM SECTION & CAROUSEL NEWS & STATUS
 ============================================================ */
 
 @Composable
@@ -1351,12 +1278,24 @@ private fun BottomSection(
     compact: Boolean,
     batteryLevel: Int,
     currentTime: String,
-    activeNavigationTab: String,
-    onTabSelected: (String) -> Unit,
+    newsText: String,
     activeColor: Color,
     activeLine: Color
 ) {
     val bottomHeight = if (compact) 52.dp else 58.dp
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(scrollState.maxValue) {
+        if (scrollState.maxValue > 0) {
+            while (true) {
+                scrollState.animateScrollTo(
+                    value = scrollState.maxValue,
+                    animationSpec = tween(durationMillis = scrollState.maxValue * 25, easing = LinearEasing)
+                )
+                scrollState.scrollTo(0)
+            }
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -1364,80 +1303,37 @@ private fun BottomSection(
             .height(bottomHeight),
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
                 .border(width = 2.dp, color = activeLine)
                 .background(Panel)
                 .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.Center
         ) {
-            NavigationButton(
-                text = "STRATAGEMS",
-                active = activeNavigationTab == "STRATAGEMS",
-                onClick = { onTabSelected("STRATAGEMS") },
-                modifier = Modifier.weight(1f),
-                compact = compact,
-                activeColor = activeColor
-            )
-            NavigationButton(
-                text = "COMS",
-                active = activeNavigationTab == "COMS",
-                onClick = { onTabSelected("COMS") },
-                modifier = Modifier.weight(1f),
-                compact = compact,
-                activeColor = activeColor
-            )
-            NavigationButton(
-                text = "STRATAGEM HERO",
-                active = activeNavigationTab == "STRATAGEM HERO",
-                onClick = { onTabSelected("STRATAGEM HERO") },
-                modifier = Modifier.weight(1f),
-                compact = compact,
-                activeColor = activeColor
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (compact) 24.dp else 30.dp)
+                    .background(activeColor.copy(alpha = 0.12f))
+                    .horizontalScroll(scrollState, enabled = false),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = "    $newsText    ",
+                    color = activeColor,
+                    fontSize = if (compact) 8.sp else 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                    maxLines = 1
+                )
+            }
         }
 
         StatusPanel(compact = compact, batteryLevel = batteryLevel, currentTime = currentTime, activeColor = activeColor)
     }
 }
-
-@Composable
-private fun NavigationButton(
-    text: String,
-    active: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier,
-    compact: Boolean,
-    activeColor: Color
-) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .border(width = 2.dp, color = if (active) activeColor else activeColor.copy(alpha = 0.45f))
-            .background(if (active) activeColor else activeColor.copy(alpha = 0.04f))
-            .then(if (!active) Modifier.clickable { onClick() } else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = if (active) Color(0xFF080808) else activeColor,
-            fontSize = if (compact) 7.sp else 8.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.6.sp,
-            textAlign = TextAlign.Center,
-            style = TextStyle(
-                platformStyle = PlatformTextStyle(includeFontPadding = false),
-                lineHeightStyle = LineHeightStyle(
-                    alignment = LineHeightStyle.Alignment.Center,
-                    trim = LineHeightStyle.Trim.Both
-                )
-            )
-        )
-    }
-}
-
 
 @Composable
 private fun StatusPanel(
@@ -1480,7 +1376,6 @@ private fun StatusRow(
             letterSpacing = 0.8.sp,
             style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
         )
-
         Text(
             text = value,
             color = activeColor,
@@ -1524,7 +1419,6 @@ private fun HudBackgroundEffects() {
             )
             y += spacing
         }
-
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)),
@@ -1546,19 +1440,15 @@ private fun HudCornerBrackets(activeColor: Color) {
         val top = 7.dp.toPx()
         val bottom = size.height - 7.dp.toPx()
 
-// Top Left
         drawLine(color = activeColor, start = Offset(left, top), end = Offset(left + bracketWidth, top), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(left, top), end = Offset(left, top + bracketHeight), strokeWidth = thickness)
 
-// Top Right
         drawLine(color = activeColor, start = Offset(right, top), end = Offset(right - bracketWidth, top), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(right, top), end = Offset(right, top + bracketHeight), strokeWidth = thickness)
 
-// Bottom Left
         drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left + bracketWidth, bottom), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left, bottom - bracketHeight), strokeWidth = thickness)
 
-// Bottom Right
         drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right - bracketWidth, bottom), strokeWidth = thickness)
         drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right, bottom - bracketHeight), strokeWidth = thickness)
     }
