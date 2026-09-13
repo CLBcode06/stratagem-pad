@@ -3,11 +3,18 @@ package com.example.stratagem_pad.screens
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.SoundPool
 import android.os.BatteryManager
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,9 +26,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,11 +36,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 
 import androidx.compose.ui.Alignment
@@ -53,108 +62,184 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
-
-
-/*
- * ============================================================
- * HELLDIVERS — STRATAGEM CONSOLE
- * ============================================================
- *
- * GALAXY S22 — LANDSCAPE
- *
- * ============================================================
- */
-
+import kotlin.math.roundToInt
 
 /* ============================================================
-   COLOURS
+   COLOUR CONSTANTS
 ============================================================ */
 
-private val Yellow = Color(0xFFF4C900)
-
-private val YellowMuted = Color(0x85F4C900)
-
-private val YellowLine = Color(0xB8F4C900)
-
+private val DefaultYellow = Color(0xFFF4C900)
+private val AlertRed = Color(0xFFFF2222)
+private val EquipmentBlue = Color(0xFF4CAFC8)
 private val Panel = Color(0xE00A0B0A)
 
-private val Dark = Color(0xFF030303)
-
-private val ArrowPanel = Color(0x151F1B00)
-
-
 /* ============================================================
-   STRATAGEM DATA
+   STRATAGEM DATA & JSON LOADER
 ============================================================ */
 
+@Serializable
 private data class Stratagem(
     val name: String,
-    val code: String
+    val code: String,
+    val type: String
 )
 
-
-private val stratagems = listOf(
-
-    Stratagem(
-        name = "RESUPPLY",
-        code = "↑ ↓ → ↑"
-    ),
-
-    Stratagem(
-        name = "GUARD DOG",
-        code = "↓ ↓ ↑ →"
-    ),
-
-    Stratagem(
-        name = "ORBITAL STRIKE",
-        code = "→ → ↓ ↑"
-    ),
-
-    Stratagem(
-        name = "EAGLE REARM",
-        code = "↑ ↑ ← →"
-    ),
-
-    Stratagem(
-        name = "AUTOCANNON",
-        code = "↓ → ↓ ↑"
-    ),
-
-    Stratagem(
-        name = "SENTRY",
-        code = "↓ ↓ → ↑"
-    ),
-
-    Stratagem(
-        name = "AMMUNITION",
-        code = "← ↓ → ↑"
-    ),
-
-    Stratagem(
-        name = "MACHINE GUN",
-        code = "↓ ← ↓ ↑ →"
-    )
-)
-
+private fun loadStratagemsFromAssets(context: Context): List<Stratagem> {
+    return runCatching {
+        val jsonString = context.assets.open("stratagems.json")
+            .bufferedReader()
+            .use { it.readText() }
+        Json.decodeFromString<List<Stratagem>>(jsonString)
+    }.getOrElse {
+        emptyList()
+    }
+}
 
 /* ============================================================
    DIRECTION
 ============================================================ */
 
-private enum class Direction {
-    UP,
-    DOWN,
-    LEFT,
-    RIGHT
+private enum class Direction(val symbol: String) {
+    UP("↑"),
+    DOWN("↓"),
+    LEFT("←"),
+    RIGHT("→")
 }
 
+/* ============================================================
+   AUDIO HELPER
+============================================================ */
+
+private data class SoundEffects(
+    val soundPool: SoundPool,
+    val inputBeepId: Int,
+    val errorBuzzId: Int,
+    val eagleVoiceIds: List<Int>,
+    val equipmentVoiceIds: List<Int>,
+    val minefieldVoiceId: Int,
+    val nonLethalVoiceId: Int,
+    val smokeScreenVoiceId: Int,
+    val weaponEmplacementVoiceId: Int,
+    val orbitalLaserVoiceId: Int,
+    val gasStrikeVoiceId: Int,
+    val gasStrikeIncomingVoiceId: Int,
+    val orbitalBarrageVoiceId: Int,
+    val orbitalBarrageIncomingVoiceId: Int,
+    val orbitalStrikeVoiceId: Int,
+    val orbitalStrikeIncomingVoiceId: Int,
+    val hellbombVoiceIds: List<Int>,
+    val reinforcementsVoiceIds: List<Int>
+)
+
+private fun createSoundEffects(context: Context): SoundEffects {
+    val soundPool = SoundPool.Builder()
+        .setMaxStreams(8)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
+
+    val beepResId = context.resources.getIdentifier("stratagem_beep", "raw", context.packageName)
+    val errorResId = context.resources.getIdentifier("stratagem_error", "raw", context.packageName)
+    val minefieldResId = context.resources.getIdentifier("minefield_deploy", "raw", context.packageName)
+    val nonLethalResId = context.resources.getIdentifier("deploying_non_lethal", "raw", context.packageName)
+    val smokeScreenResId = context.resources.getIdentifier("deploying_smoke_screen", "raw", context.packageName)
+    val weaponEmplacementResId = context.resources.getIdentifier("deploying_weapon_emplacement", "raw", context.packageName)
+    val orbitalLaserResId = context.resources.getIdentifier("engaging_orbital_laser", "raw", context.packageName)
+    val gasStrikeResId = context.resources.getIdentifier("firing_gas_strike", "raw", context.packageName)
+    val gasStrikeIncomingResId = context.resources.getIdentifier("gas_strike_incoming", "raw", context.packageName)
+    val orbitalBarrageResId = context.resources.getIdentifier("firing_orbital_barrage", "raw", context.packageName)
+    val orbitalBarrageIncomingResId = context.resources.getIdentifier("orbital_barrage_incoming", "raw", context.packageName)
+    val orbitalStrikeResId = context.resources.getIdentifier("firing_orbital_strike", "raw", context.packageName)
+    val orbitalStrikeIncomingResId = context.resources.getIdentifier("orbital_strike_incoming", "raw", context.packageName)
+
+    val inputBeepId = if (beepResId != 0) soundPool.load(context, beepResId, 1) else 0
+    val errorBuzzId = if (errorResId != 0) soundPool.load(context, errorResId, 1) else 0
+    val minefieldVoiceId = if (minefieldResId != 0) soundPool.load(context, minefieldResId, 1) else 0
+    val nonLethalVoiceId = if (nonLethalResId != 0) soundPool.load(context, nonLethalResId, 1) else 0
+    val smokeScreenVoiceId = if (smokeScreenResId != 0) soundPool.load(context, smokeScreenResId, 1) else 0
+    val weaponEmplacementVoiceId = if (weaponEmplacementResId != 0) soundPool.load(context, weaponEmplacementResId, 1) else 0
+    val orbitalLaserVoiceId = if (orbitalLaserResId != 0) soundPool.load(context, orbitalLaserResId, 1) else 0
+    val gasStrikeVoiceId = if (gasStrikeResId != 0) soundPool.load(context, gasStrikeResId, 1) else 0
+    val gasStrikeIncomingVoiceId = if (gasStrikeIncomingResId != 0) soundPool.load(context, gasStrikeIncomingResId, 1) else 0
+    val orbitalBarrageVoiceId = if (orbitalBarrageResId != 0) soundPool.load(context, orbitalBarrageResId, 1) else 0
+    val orbitalBarrageIncomingVoiceId = if (orbitalBarrageIncomingResId != 0) soundPool.load(context, orbitalBarrageIncomingResId, 1) else 0
+    val orbitalStrikeVoiceId = if (orbitalStrikeResId != 0) soundPool.load(context, orbitalStrikeResId, 1) else 0
+    val orbitalStrikeIncomingVoiceId = if (orbitalStrikeIncomingResId != 0) soundPool.load(context, orbitalStrikeIncomingResId, 1) else 0
+
+    // Reinforcements Voice Lines using direct R.raw bindings matching your exact resource filenames
+    val reinforcementsVoiceIds = listOf(
+        soundPool.load(context, com.example.stratagem_pad.R.raw.request_approved_reinforcments_have_been_launched, 1),
+        soundPool.load(context, com.example.stratagem_pad.R.raw.request_approved_reinforcments_on_the_way, 1)
+    )
+
+    // Hellbomb Voice Lines using direct R.raw bindings
+    val hellbombVoiceIds = listOf(
+        soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_deploying_now, 1),
+        soundPool.load(context, com.example.stratagem_pad.R.raw.hellbomb_on_its_way, 1)
+    )
+
+    // Eagle 1 Voice Lines
+    val eagleFileNames = listOf(
+        "eagle_attack_underway",
+        "eagle_democracy_on_its_way",
+        "eagle_unleashing_democracy",
+        "eagle_eat_liberty",
+        "eagle_coming_in_hot"
+    )
+
+    val eagleVoiceIds = eagleFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
+    // Equipment Voice Lines
+    val equipmentFileNames = listOf(
+        "equipment_package_1",
+        "equipment_package_2",
+        "equipment_support_weapon"
+    )
+
+    val equipmentVoiceIds = equipmentFileNames.mapNotNull { fileName ->
+        val resId = context.resources.getIdentifier(fileName, "raw", context.packageName)
+        if (resId != 0) soundPool.load(context, resId, 1) else null
+    }
+
+    return SoundEffects(
+        soundPool,
+        inputBeepId,
+        errorBuzzId,
+        eagleVoiceIds,
+        equipmentVoiceIds,
+        minefieldVoiceId,
+        nonLethalVoiceId,
+        smokeScreenVoiceId,
+        weaponEmplacementVoiceId,
+        orbitalLaserVoiceId,
+        gasStrikeVoiceId,
+        gasStrikeIncomingVoiceId,
+        orbitalBarrageVoiceId,
+        orbitalBarrageIncomingVoiceId,
+        orbitalStrikeVoiceId,
+        orbitalStrikeIncomingVoiceId,
+        hellbombVoiceIds,
+        reinforcementsVoiceIds
+    )
+}
 
 /* ============================================================
    MAIN SCREEN
@@ -162,70 +247,287 @@ private enum class Direction {
 
 @Composable
 fun StratagemPadScreen() {
-
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    /*
-     * ========================================================
-     * BATTERY
-     * ========================================================
-     */
+    val allStratagems = remember { loadStratagemsFromAssets(context) }
+    val sounds = remember { createSoundEffects(context) }
 
-    var batteryLevel by remember {
-
-        mutableIntStateOf(
-            readBatteryLevel(context)
-        )
+    DisposableEffect(Unit) {
+        onDispose {
+            sounds.soundPool.release()
+        }
     }
 
-
-    /*
-     * ========================================================
-     * TIME
-     * ========================================================
-     */
-
-    var currentTime by remember {
-
-        mutableStateOf(
-            getCurrentTime()
-        )
+    fun playBeep() {
+        if (sounds.inputBeepId != 0) {
+            sounds.soundPool.play(sounds.inputBeepId, 1f, 1f, 1, 0, 1f)
+        }
     }
 
+    fun playErrorSound() {
+        if (sounds.errorBuzzId != 0) {
+            sounds.soundPool.play(sounds.errorBuzzId, 1f, 1f, 2, 0, 1f)
+        }
+    }
 
-    /*
-     * ========================================================
-     * UPDATE TIME + BATTERY
-     * ========================================================
-     */
+    fun playRandomEagleVoice() {
+        if (sounds.eagleVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.eagleVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomEquipmentVoice() {
+        if (sounds.equipmentVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.equipmentVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playMinefieldVoice() {
+        if (sounds.minefieldVoiceId != 0) {
+            sounds.soundPool.play(sounds.minefieldVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playNonLethalVoice() {
+        if (sounds.nonLethalVoiceId != 0) {
+            sounds.soundPool.play(sounds.nonLethalVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomSmokeVoice() {
+        val available = listOfNotNull(
+            sounds.nonLethalVoiceId.takeIf { it != 0 },
+            sounds.smokeScreenVoiceId.takeIf { it != 0 }
+        )
+        if (available.isNotEmpty()) {
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playWeaponEmplacementVoice() {
+        if (sounds.weaponEmplacementVoiceId != 0) {
+            sounds.soundPool.play(sounds.weaponEmplacementVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playOrbitalLaserVoice() {
+        if (sounds.orbitalLaserVoiceId != 0) {
+            sounds.soundPool.play(sounds.orbitalLaserVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomGasVoice() {
+        val available = listOfNotNull(
+            sounds.gasStrikeVoiceId.takeIf { it != 0 },
+            sounds.gasStrikeIncomingVoiceId.takeIf { it != 0 }
+        )
+        if (available.isNotEmpty()) {
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomBarrageVoice() {
+        val available = listOfNotNull(
+            sounds.orbitalBarrageVoiceId.takeIf { it != 0 },
+            sounds.orbitalBarrageIncomingVoiceId.takeIf { it != 0 }
+        )
+        if (available.isNotEmpty()) {
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomStrikeVoice() {
+        val available = listOfNotNull(
+            sounds.orbitalStrikeVoiceId.takeIf { it != 0 },
+            sounds.orbitalStrikeIncomingVoiceId.takeIf { it != 0 }
+        )
+        if (available.isNotEmpty()) {
+            sounds.soundPool.play(available.random(), 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomHellbombVoice() {
+        if (sounds.hellbombVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.hellbombVoiceIds.random()
+            sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+        }
+    }
+
+    fun playRandomReinforcementsVoice() {
+        if (sounds.reinforcementsVoiceIds.isNotEmpty()) {
+            val randomVoiceId = sounds.reinforcementsVoiceIds.random()
+            android.util.Log.d("SoundTest", "Playing voice ID: $randomVoiceId")
+            val streamId = sounds.soundPool.play(randomVoiceId, 0.1f, 0.1f, 3, 0, 1f)
+            android.util.Log.d("SoundTest", "Stream ID returned: $streamId (if 0, sound failed to load)")
+        }
+    }
+
+    // State
+    var batteryLevel by remember { mutableIntStateOf(readBatteryLevel(context)) }
+    var currentTime by remember { mutableStateOf(getCurrentTime()) }
+    var selectedFilter by remember { mutableStateOf("ALL") }
+    var currentInputCode by remember { mutableStateOf("") }
+
+    // DYNAMIC COLOR RESOLUTION (ONLY ON EXACT CODE COMPLETION)
+    val targetThemeColor = remember(currentInputCode, allStratagems) {
+        val completed = allStratagems.find { it.code == currentInputCode }
+        when {
+            completed?.type.equals("EAGLE", ignoreCase = true) ||
+                    completed?.type.equals("ORBITAL", ignoreCase = true) -> AlertRed
+
+            completed?.type.equals("EQUIPMENT", ignoreCase = true) -> EquipmentBlue
+
+            else -> DefaultYellow
+        }
+    }
+
+    val activeColor by animateColorAsState(
+        targetValue = targetThemeColor,
+        animationSpec = tween(durationMillis = 150),
+        label = "HudThemeColor"
+    )
+
+    // Derived Color Shades
+    val activeMuted = activeColor.copy(alpha = 0.52f)
+    val activeLine = activeColor.copy(alpha = 0.72f)
+    val activeArrowPanel = activeColor.copy(alpha = 0.08f)
+
+    // Error Animations
+    val shakeOffset = remember { Animatable(0f) }
+    val redFlashAlpha = remember { Animatable(0f) }
+
+    val filteredStratagems = remember(selectedFilter, allStratagems) {
+        if (selectedFilter == "ALL") {
+            allStratagems
+        } else {
+            allStratagems.filter { it.type.equals(selectedFilter, ignoreCase = true) }
+        }
+    }
+
+    fun triggerErrorEffect() {
+        playErrorSound()
+
+        scope.launch {
+            launch {
+                redFlashAlpha.snapTo(0.45f)
+                redFlashAlpha.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 350, easing = LinearEasing)
+                )
+            }
+
+            launch {
+                val shakePoints = listOf(-14f, 14f, -10f, 10f, -5f, 5f, 0f)
+                for (point in shakePoints) {
+                    shakeOffset.animateTo(
+                        targetValue = point,
+                        animationSpec = tween(durationMillis = 35, easing = LinearEasing)
+                    )
+                }
+            }
+
+            delay(150)
+            currentInputCode = ""
+        }
+    }
+
+    fun handleInput(direction: Direction) {
+        val newCode = if (currentInputCode.isEmpty()) {
+            direction.symbol
+        } else {
+            "$currentInputCode ${direction.symbol}"
+        }
+
+        val isValidPrefix = allStratagems.any { stratagem ->
+            stratagem.code.startsWith(newCode)
+        }
+
+        if (isValidPrefix) {
+            playBeep()
+            currentInputCode = newCode
+            val completedStratagem = allStratagems.find { it.code == newCode }
+            if (completedStratagem != null) {
+                val nameLower = completedStratagem.name.lowercase()
+
+                val isReinforcements = nameLower.contains("reinforcement")
+                val isHellbomb = nameLower.contains("hellbomb")
+                val isOrbitalPrecision = nameLower.contains("precision strike") || nameLower.contains("orbital precision")
+                val isOrbitalBarrage = nameLower.contains("barrage")
+                val isOrbitalGas = nameLower.contains("gas") && !nameLower.contains("mine")
+                val isOrbitalLaser = nameLower.contains("orbital laser")
+                val isWeaponEmplacement = nameLower.contains("anti-tank emplacement") ||
+                        nameLower.contains("hmg emplacement") ||
+                        nameLower.contains("grenadier battlement")
+                val isMinefield = nameLower.contains("mine") || nameLower.contains("minefield")
+                val isSmoke = nameLower.contains("smoke")
+                val isEms = nameLower.contains("ems")
+
+                when {
+                    isReinforcements -> {
+                        playRandomReinforcementsVoice()
+                    }
+                    isHellbomb -> {
+                        playRandomHellbombVoice()
+                    }
+                    isOrbitalPrecision -> {
+                        playRandomStrikeVoice()
+                    }
+                    isOrbitalBarrage -> {
+                        playRandomBarrageVoice()
+                    }
+                    isOrbitalGas -> {
+                        playRandomGasVoice()
+                    }
+                    isOrbitalLaser -> {
+                        playOrbitalLaserVoice()
+                    }
+                    isWeaponEmplacement -> {
+                        playWeaponEmplacementVoice()
+                    }
+                    isMinefield -> {
+                        playMinefieldVoice()
+                    }
+                    isSmoke -> {
+                        playRandomSmokeVoice()
+                    }
+                    isEms -> {
+                        playNonLethalVoice()
+                    }
+                    completedStratagem.type.equals("EAGLE", ignoreCase = true) -> {
+                        playRandomEagleVoice()
+                    }
+                    completedStratagem.type.equals("EQUIPMENT", ignoreCase = true) -> {
+                        playRandomEquipmentVoice()
+                    }
+                }
+
+                scope.launch {
+                    delay(300)
+                    currentInputCode = ""
+                }
+            }
+        } else {
+            currentInputCode = newCode
+            triggerErrorEffect()
+        }
+    }
 
     LaunchedEffect(Unit) {
-
         while (true) {
-
             currentTime = getCurrentTime()
-
             batteryLevel = readBatteryLevel(context)
-
             delay(1000)
         }
     }
 
-
-    /*
-     * ========================================================
-     * FULL SCREEN
-     * ========================================================
-     */
-
     BoxWithConstraints(
-
         modifier = Modifier
             .fillMaxSize()
             .background(
-
                 brush = Brush.radialGradient(
-
                     colors = listOf(
                         Color(0xFF171717),
                         Color(0xFF080909),
@@ -234,148 +536,96 @@ fun StratagemPadScreen() {
                 )
             )
     ) {
-
-        val screenHeight = maxHeight
-
-        val compact = screenHeight < 500.dp
-
-
-        val hudPadding = if (compact) {
-            5.dp
-        } else {
-            7.dp
-        }
-
-
-        val sectionGap = if (compact) {
-            4.dp
-        } else {
-            6.dp
-        }
-
-
-        /*
-         * ====================================================
-         * HUD CONTENT
-         * ====================================================
-         */
+        val compact = maxHeight < 500.dp
+        val hudPadding = if (compact) 5.dp else 7.dp
+        val sectionGap = if (compact) 4.dp else 6.dp
 
         Column(
-
             modifier = Modifier
                 .fillMaxSize()
+                .offset { IntOffset(shakeOffset.value.roundToInt(), 0) }
                 .padding(hudPadding),
-
-            verticalArrangement =
-                Arrangement.spacedBy(sectionGap)
+            verticalArrangement = Arrangement.spacedBy(sectionGap)
         ) {
-
-            /*
-             * HEADER
-             */
-
-            HudHeader(
-                compact = compact
-            )
-
-
-            /*
-             * MAIN CONTENT
-             */
+            HudHeader(compact = compact, activeColor = activeColor)
 
             Row(
-
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-
-                horizontalArrangement =
-                    Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-
-                /*
-                 * LEFT MENU
-                 */
-
                 StratagemMenuPanel(
-
                     modifier = Modifier
                         .width(215.dp)
                         .fillMaxHeight(),
-
-                    compact = compact
+                    compact = compact,
+                    stratagems = filteredStratagems,
+                    selectedFilter = selectedFilter,
+                    onFilterSelected = { selectedFilter = it },
+                    activeColor = activeColor,
+                    activeLine = activeLine
                 )
 
-
-                /*
-                 * RIGHT INPUT
-                 */
-
                 InputPanel(
-
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-
-                    compact = compact
+                    compact = compact,
+                    currentInputCode = currentInputCode,
+                    onDirectionClick = { direction -> handleInput(direction) },
+                    onBackClick = {
+                        if (currentInputCode.isNotEmpty()) {
+                            currentInputCode = currentInputCode.trim().split(" ")
+                                .dropLast(1)
+                                .joinToString(" ")
+                        }
+                    },
+                    onClearClick = {
+                        currentInputCode = ""
+                    },
+                    activeColor = activeColor,
+                    activeLine = activeLine,
+                    activeMuted = activeMuted,
+                    activeArrowPanel = activeArrowPanel
                 )
             }
 
-
-            /*
-             * BOTTOM
-             */
-
             BottomSection(
-
                 compact = compact,
-
                 batteryLevel = batteryLevel,
-
-                currentTime = currentTime
+                currentTime = currentTime,
+                activeColor = activeColor,
+                activeLine = activeLine
             )
         }
 
-
-        /*
-         * BACKGROUND
-         */
-
         HudBackgroundEffects()
+        HudCornerBrackets(activeColor = activeColor)
 
-
-        /*
-         * CORNERS
-         */
-
-        HudCornerBrackets()
+        if (redFlashAlpha.value > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AlertRed.copy(alpha = redFlashAlpha.value))
+            )
+        }
     }
 }
-
 
 /* ============================================================
    HEADER
 ============================================================ */
 
 @Composable
-private fun HudHeader(
-    compact: Boolean
-) {
-    val headerHeight = if (compact) {
-        48.dp
-    } else {
-        60.dp
-    }
+private fun HudHeader(compact: Boolean, activeColor: Color) {
+    val headerHeight = if (compact) 48.dp else 60.dp
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(headerHeight)
-            .padding(
-                start = 48.dp,
-                end = 48.dp,
-                top = 2.dp
-            ),
+            .padding(start = 48.dp, end = 48.dp, top = 2.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
@@ -383,59 +633,33 @@ private fun HudHeader(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(1.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(
                     text = "HELLDIVERS",
-                    color = Yellow,
-                    fontSize = if (compact) {
-                        22.sp
-                    } else {
-                        28.sp
-                    },
+                    color = activeColor,
+                    fontSize = if (compact) 22.sp else 28.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 3.sp,
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(
-                            includeFontPadding = false
-                        )
-                    )
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
 
                 Text(
                     text = "STRATAGEM INPUT",
-                    color = Yellow,
-                    fontSize = if (compact) {
-                        8.sp
-                    } else {
-                        10.sp
-                    },
+                    color = activeColor,
+                    fontSize = if (compact) 8.sp else 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
-                    style = TextStyle(
-                        platformStyle = PlatformTextStyle(
-                            includeFontPadding = false
-                        )
-                    )
+                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                 )
             }
 
             Text(
                 text = "FOR SUPER EARTH",
-                color = Yellow,
-                fontSize = if (compact) {
-                    8.sp
-                } else {
-                    10.sp
-                },
+                color = activeColor,
+                fontSize = if (compact) 8.sp else 10.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
-                style = TextStyle(
-                    platformStyle = PlatformTextStyle(
-                        includeFontPadding = false
-                    )
-                )
+                style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
             )
         }
 
@@ -443,11 +667,10 @@ private fun HudHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(Yellow)
+                .background(activeColor)
         )
     }
 }
-
 
 /* ============================================================
    STRATAGEM MENU
@@ -455,124 +678,66 @@ private fun HudHeader(
 
 @Composable
 private fun StratagemMenuPanel(
-
     modifier: Modifier,
-
-    compact: Boolean
+    compact: Boolean,
+    stratagems: List<Stratagem>,
+    selectedFilter: String,
+    onFilterSelected: (String) -> Unit,
+    activeColor: Color,
+    activeLine: Color
 ) {
-
     Column(
-
         modifier = modifier
-            .border(
-                width = 2.dp,
-                color = YellowLine
-            )
+            .border(width = 2.dp, color = activeLine)
             .background(Panel)
             .padding(5.dp)
     ) {
-
         Box(
-
             modifier = Modifier
                 .fillMaxWidth()
-                .height(
-                    if (compact) {
-                        25.dp
-                    } else {
-                        29.dp
-                    }
-                ),
-
-            contentAlignment =
-                Alignment.CenterStart
+                .height(if (compact) 25.dp else 29.dp),
+            contentAlignment = Alignment.CenterStart
         ) {
-
             Text(
-
-                text = "STRATAGEMS",
-
-                color = Yellow,
-
-                fontSize = if (compact) {
-                    8.sp
-                } else {
-                    9.sp
-                },
-
-                fontWeight =
-                    FontWeight.Bold,
-
+                text = "STRATAGEMS (${stratagems.size})",
+                color = activeColor,
+                fontSize = if (compact) 8.sp else 9.sp,
+                fontWeight = FontWeight.Bold,
                 letterSpacing = 1.5.sp,
-
-                modifier = Modifier.padding(
-                    start = 3.dp
-                )
+                modifier = Modifier.padding(start = 3.dp)
             )
         }
 
-
         Box(
-
             modifier = Modifier
                 .fillMaxWidth()
                 .height(2.dp)
-                .background(Yellow)
+                .background(activeColor)
         )
 
-
-        Spacer(
-            modifier = Modifier.height(2.dp)
-        )
-
+        Spacer(modifier = Modifier.height(2.dp))
 
         FilterGrid(
-            compact = compact
+            compact = compact,
+            selectedFilter = selectedFilter,
+            onFilterSelected = onFilterSelected,
+            activeColor = activeColor
         )
 
-
-        Spacer(
-            modifier = Modifier.height(3.dp)
-        )
-
-
-        /*
-         * ====================================================
-         * STRATAGEM LIST
-         * ====================================================
-         */
+        Spacer(modifier = Modifier.height(3.dp))
 
         LazyColumn(
-
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-
-            verticalArrangement =
-                Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-
-            items(
-
-                items = stratagems,
-
-                key = {
-                    it.name
-                }
-
-            ) { stratagem ->
-
-                StratagemItem(
-
-                    stratagem = stratagem,
-
-                    compact = compact
-                )
+            items(items = stratagems, key = { it.name }) { stratagem ->
+                StratagemItem(stratagem = stratagem, compact = compact, activeColor = activeColor)
             }
         }
     }
 }
-
 
 /* ============================================================
    FILTER GRID
@@ -580,167 +745,71 @@ private fun StratagemMenuPanel(
 
 @Composable
 private fun FilterGrid(
-    compact: Boolean
+    compact: Boolean,
+    selectedFilter: String,
+    onFilterSelected: (String) -> Unit,
+    activeColor: Color
 ) {
+    val filters = listOf(
+        listOf("ALL", "MISSION"),
+        listOf("EAGLE", "ORBITAL"),
+        listOf("EQUIPMENT", "DEFENSIVE")
+    )
 
     Column(
-
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                vertical = 1.dp
-            ),
-
-        verticalArrangement =
-            Arrangement.spacedBy(2.dp)
+            .padding(vertical = 1.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-
-        Row(
-
-            modifier = Modifier.fillMaxWidth(),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(2.dp)
-        ) {
-
-            FilterButton(
-
-                text = "ALL",
-
-                active = true,
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-
-
-            FilterButton(
-
-                text = "MISSION",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-        }
-
-
-        Row(
-
-            modifier = Modifier.fillMaxWidth(),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(2.dp)
-        ) {
-
-            FilterButton(
-
-                text = "EAGLE",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-
-
-            FilterButton(
-
-                text = "ORBITAL",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-        }
-
-
-        Row(
-
-            modifier = Modifier.fillMaxWidth(),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(2.dp)
-        ) {
-
-            FilterButton(
-
-                text = "EQUIPMENT",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-
-
-            FilterButton(
-
-                text = "DEFENSIVE",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
+        filters.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                row.forEach { filter ->
+                    FilterButton(
+                        text = filter,
+                        active = selectedFilter == filter,
+                        onClick = { onFilterSelected(filter) },
+                        modifier = Modifier.weight(1f),
+                        compact = compact,
+                        activeColor = activeColor
+                    )
+                }
+            }
         }
     }
 }
-
-
-/* ============================================================
-   FILTER BUTTON
-============================================================ */
 
 @Composable
 private fun FilterButton(
     text: String,
     modifier: Modifier,
     active: Boolean = false,
-    compact: Boolean
+    onClick: () -> Unit,
+    compact: Boolean,
+    activeColor: Color
 ) {
     Box(
         modifier = modifier
-            .height(
-                if (compact) {
-                    18.dp
-                } else {
-                    20.dp
-                }
-            )
+            .height(if (compact) 18.dp else 20.dp)
             .border(
                 width = 1.dp,
-                color = if (active) {
-                    Yellow
-                } else {
-                    Color(0x6BF4C900)
-                }
+                color = if (active) activeColor else activeColor.copy(alpha = 0.42f)
             )
-            .background(
-                if (active) {
-                    Yellow
-                } else {
-                    Color(0x06F4C900)
-                }
-            ),
+            .background(if (active) activeColor else activeColor.copy(alpha = 0.04f))
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            color = if (active) {
-                Color(0xFF080808)
-            } else {
-                Yellow
-            },
-            fontSize = if (compact) {
-                7.sp
-            } else {
-                8.sp
-            },
+            color = if (active) Color(0xFF080808) else activeColor,
+            fontSize = if (compact) 7.sp else 8.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
             style = TextStyle(
-                platformStyle = PlatformTextStyle(
-                    includeFontPadding = false
-                ),
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(
                     alignment = LineHeightStyle.Alignment.Center,
                     trim = LineHeightStyle.Trim.Both
@@ -750,7 +819,6 @@ private fun FilterButton(
     }
 }
 
-
 /* ============================================================
    STRATAGEM ITEM
 ============================================================ */
@@ -758,25 +826,17 @@ private fun FilterButton(
 @Composable
 private fun StratagemItem(
     stratagem: Stratagem,
-    compact: Boolean
+    compact: Boolean,
+    activeColor: Color
 ) {
-    val itemHeight = if (compact) {
-        52.dp
-    } else {
-        58.dp
-    }
+    val itemHeight = if (compact) 52.dp else 58.dp
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(itemHeight)
-            .border(
-                width = 1.dp,
-                color = Color(0x7AF4C900)
-            )
-            .background(
-                Color(0x06F4C900)
-            ),
+            .border(width = 1.dp, color = activeColor.copy(alpha = 0.48f))
+            .background(activeColor.copy(alpha = 0.04f)),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -784,24 +844,15 @@ private fun StratagemItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            /*
-             * STRATAGEM NAME
-             */
             Text(
                 text = stratagem.name,
-                color = Yellow,
-                fontSize = if (compact) {
-                    6.sp
-                } else {
-                    7.sp
-                },
+                color = activeColor,
+                fontSize = if (compact) 6.sp else 7.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.35.sp,
                 textAlign = TextAlign.Center,
                 style = TextStyle(
-                    platformStyle = PlatformTextStyle(
-                        includeFontPadding = false
-                    ),
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
                     lineHeightStyle = LineHeightStyle(
                         alignment = LineHeightStyle.Alignment.Center,
                         trim = LineHeightStyle.Trim.Both
@@ -809,124 +860,49 @@ private fun StratagemItem(
                 )
             )
 
-            /*
-             * BALANCED GAP BETWEEN NAME AND ARROWS
-             */
-            Spacer(
-                modifier = Modifier.height(
-                    if (compact) {
-                        4.dp
-                    } else {
-                        5.dp
-                    }
-                )
-            )
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 5.dp))
 
-            /*
-             * ARROW CODE
-             */
-            BlockArrowRow(
-                code = stratagem.code,
-                compact = compact
-            )
+            BlockArrowRow(code = stratagem.code, compact = compact, activeColor = activeColor)
         }
     }
 }
-
 
 /* ============================================================
    BLOCK ARROW ROW
 ============================================================ */
 
 @Composable
-private fun BlockArrowRow(
-
-    code: String,
-
-    compact: Boolean
-) {
-
-    val directions = code
-        .trim()
-        .split(
-            Regex("\\s+")
-        )
-        .mapNotNull { symbol ->
-
-            when (symbol) {
-
-                "↑" -> Direction.UP
-
-                "↓" -> Direction.DOWN
-
-                "←" -> Direction.LEFT
-
-                "→" -> Direction.RIGHT
-
-                else -> null
-            }
+private fun BlockArrowRow(code: String, compact: Boolean, activeColor: Color) {
+    val directions = code.trim().split(Regex("\\s+")).mapNotNull { symbol ->
+        when (symbol) {
+            "↑" -> Direction.UP
+            "↓" -> Direction.DOWN
+            "←" -> Direction.LEFT
+            "→" -> Direction.RIGHT
+            else -> null
         }
-
-
-    val arrowSize = if (compact) {
-        13.dp
-    } else {
-        15.dp
     }
 
-
-    val arrowSpacing = if (compact) {
-        3.dp
-    } else {
-        4.dp
-    }
-
+    val arrowSize = if (compact) 13.dp else 15.dp
+    val arrowSpacing = if (compact) 3.dp else 4.dp
 
     Row(
-
         modifier = Modifier.fillMaxWidth(),
-
-        horizontalArrangement =
-            Arrangement.Center,
-
-        verticalAlignment =
-            Alignment.CenterVertically
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-
         directions.forEachIndexed { index, direction ->
-
-            if (index > 0) {
-
-                Spacer(
-
-                    modifier = Modifier.width(
-                        arrowSpacing
-                    )
-                )
-            }
-
-
-            SmallBlockArrow(
-
-                direction = direction,
-
-                modifier = Modifier
-                    .width(arrowSize)
-                    .height(arrowSize)
-            )
+            if (index > 0) Spacer(modifier = Modifier.width(arrowSpacing))
+            SmallBlockArrow(direction = direction, modifier = Modifier.width(arrowSize).height(arrowSize), color = activeColor)
         }
     }
 }
-
 
 /* ============================================================
    SHARED BLOCK ARROW PATH (BASE: RIGHT)
 ============================================================ */
 
-private fun createRightArrowPath(
-    width: Float,
-    height: Float
-): Path {
+private fun createRightArrowPath(width: Float, height: Float): Path {
     val shaftTop = height * 0.28f
     val shaftBottom = height * 0.72f
     val shoulderX = width * 0.52f
@@ -945,19 +921,9 @@ private fun createRightArrowPath(
     }
 }
 
-
-/* ============================================================
-   SMALL BLOCK ARROW
-============================================================ */
-
 @Composable
-private fun SmallBlockArrow(
-    direction: Direction,
-    modifier: Modifier
-) {
-    Canvas(
-        modifier = modifier
-    ) {
+private fun SmallBlockArrow(direction: Direction, modifier: Modifier, color: Color) {
+    Canvas(modifier = modifier) {
         val degrees = when (direction) {
             Direction.RIGHT -> 0f
             Direction.DOWN -> 90f
@@ -965,43 +931,111 @@ private fun SmallBlockArrow(
             Direction.UP -> 270f
         }
 
-        drawContext.transform.rotate(
-            degrees = degrees,
-            pivot = center
-        )
-
-        val path = createRightArrowPath(
-            width = size.width,
-            height = size.height
-        )
-
-        drawPath(
-            path = path,
-            color = Yellow
-        )
+        drawContext.transform.rotate(degrees = degrees, pivot = center)
+        drawPath(path = createRightArrowPath(size.width, size.height), color = color)
     }
 }
 
-
 /* ============================================================
-   DIRECTION BUTTON
+   INPUT PANEL
 ============================================================ */
+
+@Composable
+private fun InputPanel(
+    modifier: Modifier,
+    compact: Boolean,
+    currentInputCode: String,
+    onDirectionClick: (Direction) -> Unit,
+    onBackClick: () -> Unit,
+    onClearClick: () -> Unit,
+    activeColor: Color,
+    activeLine: Color,
+    activeMuted: Color,
+    activeArrowPanel: Color
+) {
+    Column(
+        modifier = modifier
+            .border(width = 2.dp, color = activeLine)
+            .background(Panel)
+            .padding(if (compact) 6.dp else 7.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 28.dp else 32.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text = "ENTER STRATAGEM CODE",
+                color = activeColor,
+                fontSize = if (compact) 9.sp else 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 2.sp,
+                modifier = Modifier.padding(start = 3.dp)
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(activeColor)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            DirectionButton(direction = Direction.UP, onClick = { onDirectionClick(Direction.UP) }, modifier = Modifier.weight(1f), activeColor = activeColor, activeArrowPanel = activeArrowPanel)
+            DirectionButton(direction = Direction.DOWN, onClick = { onDirectionClick(Direction.DOWN) }, modifier = Modifier.weight(1f), activeColor = activeColor, activeArrowPanel = activeArrowPanel)
+            DirectionButton(direction = Direction.LEFT, onClick = { onDirectionClick(Direction.LEFT) }, modifier = Modifier.weight(1f), activeColor = activeColor, activeArrowPanel = activeArrowPanel)
+            DirectionButton(direction = Direction.RIGHT, onClick = { onDirectionClick(Direction.RIGHT) }, modifier = Modifier.weight(1f), activeColor = activeColor, activeArrowPanel = activeArrowPanel)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 42.dp else 48.dp)
+                .border(width = 1.dp, color = activeMuted),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = currentInputCode.ifEmpty { "_ _ _ _ _ _ _ _ _ _ _ _" },
+                color = activeColor,
+                fontSize = if (compact) 18.sp else 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            ControlButton(text = "BACK", onClick = onBackClick, compact = compact, activeColor = activeColor)
+            ControlButton(text = "CLEAR", onClick = onClearClick, compact = compact, activeColor = activeColor)
+        }
+    }
+}
 
 @Composable
 private fun DirectionButton(
     direction: Direction,
-    modifier: Modifier
+    onClick: () -> Unit,
+    modifier: Modifier,
+    activeColor: Color,
+    activeArrowPanel: Color
 ) {
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .border(
-                width = 2.dp,
-                color = Yellow
-            )
-            .background(
-                ArrowPanel
-            ),
+            .border(width = 2.dp, color = activeColor)
+            .background(activeArrowPanel)
+            .clickable { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Canvas(
@@ -1016,462 +1050,102 @@ private fun DirectionButton(
                 Direction.UP -> 270f
             }
 
-            drawContext.transform.rotate(
-                degrees = degrees,
-                pivot = center
-            )
-
-            val path = createRightArrowPath(
-                width = size.width,
-                height = size.height
-            )
-
-            drawPath(
-                path = path,
-                color = Yellow
-            )
+            drawContext.transform.rotate(degrees = degrees, pivot = center)
+            drawPath(path = createRightArrowPath(size.width, size.height), color = activeColor)
         }
     }
 }
-
-
-/* ============================================================
-   INPUT PANEL
-============================================================ */
-
-@Composable
-private fun InputPanel(
-
-    modifier: Modifier,
-
-    compact: Boolean
-) {
-
-    Column(
-
-        modifier = modifier
-            .border(
-
-                width = 2.dp,
-
-                color = YellowLine
-            )
-            .background(Panel)
-            .padding(
-
-                if (compact) {
-                    6.dp
-                } else {
-                    7.dp
-                }
-            ),
-
-        verticalArrangement =
-            Arrangement.spacedBy(
-
-                if (compact) {
-                    4.dp
-                } else {
-                    5.dp
-                }
-            )
-    ) {
-
-        Box(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(
-
-                    if (compact) {
-                        28.dp
-                    } else {
-                        32.dp
-                    }
-                ),
-
-            contentAlignment =
-                Alignment.CenterStart
-        ) {
-
-            Text(
-
-                text = "ENTER STRATAGEM CODE",
-
-                color = Yellow,
-
-                fontSize = if (compact) {
-                    9.sp
-                } else {
-                    10.sp
-                },
-
-                fontWeight =
-                    FontWeight.Bold,
-
-                letterSpacing = 2.sp,
-
-                modifier = Modifier.padding(
-                    start = 3.dp
-                )
-            )
-        }
-
-
-        Box(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(2.dp)
-                .background(Yellow)
-        )
-
-
-        Row(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(5.dp)
-        ) {
-
-            DirectionButton(
-                direction = Direction.UP,
-                modifier = Modifier.weight(1f)
-            )
-
-
-            DirectionButton(
-                direction = Direction.DOWN,
-                modifier = Modifier.weight(1f)
-            )
-
-
-            DirectionButton(
-                direction = Direction.LEFT,
-                modifier = Modifier.weight(1f)
-            )
-
-
-            DirectionButton(
-                direction = Direction.RIGHT,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-
-        Box(
-
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(
-
-                    if (compact) {
-                        42.dp
-                    } else {
-                        48.dp
-                    }
-                )
-                .border(
-
-                    width = 1.dp,
-
-                    color = YellowMuted
-                ),
-
-            contentAlignment =
-                Alignment.Center
-        ) {
-
-            Text(
-
-                text =
-                    "_ _ _ _ _ _ _ _ _ _ _ _",
-
-                color = Yellow,
-
-                fontSize = if (compact) {
-                    18.sp
-                } else {
-                    20.sp
-                },
-
-                fontWeight =
-                    FontWeight.Bold,
-
-                letterSpacing = 1.sp,
-
-                textAlign =
-                    TextAlign.Center
-            )
-        }
-
-
-        Row(
-
-            modifier = Modifier.fillMaxWidth(),
-
-            horizontalArrangement =
-                Arrangement.SpaceBetween
-        ) {
-
-            ControlButton(
-                text = "BACK",
-                compact = compact
-            )
-
-
-            ControlButton(
-                text = "CLEAR",
-                compact = compact
-            )
-        }
-    }
-}
-
-
-/* ============================================================
-   CONTROL BUTTON
-============================================================ */
 
 @Composable
 private fun ControlButton(
-
     text: String,
-
-    compact: Boolean
+    onClick: () -> Unit,
+    compact: Boolean,
+    activeColor: Color
 ) {
-
     Box(
-
         modifier = Modifier
-            .width(
-
-                if (compact) {
-                    68.dp
-                } else {
-                    78.dp
-                }
-            )
-            .height(
-
-                if (compact) {
-                    28.dp
-                } else {
-                    31.dp
-                }
-            )
-            .border(
-
-                width = 2.dp,
-
-                color = Yellow
-            )
-            .background(
-                Color(0x0AF4C900)
-            ),
-
-        contentAlignment =
-            Alignment.Center
+            .width(if (compact) 68.dp else 78.dp)
+            .height(if (compact) 31.dp else 31.dp)
+            .border(width = 2.dp, color = activeColor)
+            .background(activeColor.copy(alpha = 0.04f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center
     ) {
-
         Text(
-
             text = text,
-
-            color = Yellow,
-
-            fontSize = if (compact) {
-                7.sp
-            } else {
-                8.sp
-            },
-
-            fontWeight =
-                FontWeight.Bold,
-
+            color = activeColor,
+            fontSize = if (compact) 7.sp else 8.sp,
+            fontWeight = FontWeight.Bold,
             letterSpacing = 1.sp,
-
-            textAlign =
-                TextAlign.Center,
-
-            style = TextStyle(
-                platformStyle = PlatformTextStyle(
-                    includeFontPadding = false
-                )
-            )
+            textAlign = TextAlign.Center,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
         )
     }
 }
 
-
 /* ============================================================
-   BOTTOM SECTION
+   BOTTOM SECTION & STATUS
 ============================================================ */
 
 @Composable
 private fun BottomSection(
-
     compact: Boolean,
-
     batteryLevel: Int,
-
-    currentTime: String
+    currentTime: String,
+    activeColor: Color,
+    activeLine: Color
 ) {
-
-    val bottomHeight = if (compact) {
-        52.dp
-    } else {
-        58.dp
-    }
-
+    val bottomHeight = if (compact) 52.dp else 58.dp
 
     Row(
-
         modifier = Modifier
             .fillMaxWidth()
             .height(bottomHeight),
-
-        horizontalArrangement =
-            Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-
         Row(
-
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .border(
-
-                    width = 2.dp,
-
-                    color = YellowLine
-                )
+                .border(width = 2.dp, color = activeLine)
                 .background(Panel)
                 .padding(4.dp),
-
-            horizontalArrangement =
-                Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-
-            NavigationButton(
-
-                text = "STRATAGEMS",
-
-                active = true,
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-
-
-            NavigationButton(
-
-                text = "COMS",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
-
-
-            NavigationButton(
-
-                text = "STRATAGEM HERO",
-
-                modifier = Modifier.weight(1f),
-
-                compact = compact
-            )
+            NavigationButton(text = "STRATAGEMS", active = true, modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
+            NavigationButton(text = "COMS", modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
+            NavigationButton(text = "STRATAGEM HERO", modifier = Modifier.weight(1f), compact = compact, activeColor = activeColor)
         }
 
-
-        StatusPanel(
-
-            compact = compact,
-
-            batteryLevel = batteryLevel,
-
-            currentTime = currentTime
-        )
+        StatusPanel(compact = compact, batteryLevel = batteryLevel, currentTime = currentTime, activeColor = activeColor)
     }
 }
 
-
-/* ============================================================
-   NAVIGATION BUTTON
-============================================================ */
-
 @Composable
 private fun NavigationButton(
-
     text: String,
-
     modifier: Modifier,
-
     active: Boolean = false,
-
-    compact: Boolean
+    compact: Boolean,
+    activeColor: Color
 ) {
-
     Box(
-
         modifier = modifier
             .fillMaxHeight()
-            .border(
-
-                width = 2.dp,
-
-                color = if (active) {
-                    Yellow
-                } else {
-                    Color(0x73F4C900)
-                }
-            )
-            .background(
-
-                if (active) {
-                    Yellow
-                } else {
-                    Color(0x06F4C900)
-                }
-            ),
-
-        contentAlignment =
-            Alignment.Center
+            .border(width = 2.dp, color = if (active) activeColor else activeColor.copy(alpha = 0.45f))
+            .background(if (active) activeColor else activeColor.copy(alpha = 0.04f)),
+        contentAlignment = Alignment.Center
     ) {
-
         Text(
-
             text = text,
-
-            color = if (active) {
-                Color(0xFF080808)
-            } else {
-                Yellow
-            },
-
-            fontSize = if (compact) {
-                7.sp
-            } else {
-                8.sp
-            },
-
-            fontWeight =
-                FontWeight.Bold,
-
+            color = if (active) Color(0xFF080808) else activeColor,
+            fontSize = if (compact) 7.sp else 8.sp,
+            fontWeight = FontWeight.Bold,
             letterSpacing = 0.6.sp,
-
-            textAlign =
-                TextAlign.Center,
-
+            textAlign = TextAlign.Center,
             style = TextStyle(
-                platformStyle = PlatformTextStyle(
-                    includeFontPadding = false
-                ),
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
                 lineHeightStyle = LineHeightStyle(
                     alignment = LineHeightStyle.Alignment.Center,
                     trim = LineHeightStyle.Trim.Both
@@ -1481,485 +1155,127 @@ private fun NavigationButton(
     }
 }
 
-
-/* ============================================================
-   STATUS PANEL
-============================================================ */
-
 @Composable
 private fun StatusPanel(
-
     compact: Boolean,
-
     batteryLevel: Int,
-
-    currentTime: String
+    currentTime: String,
+    activeColor: Color
 ) {
-
     Column(
-
         modifier = Modifier
-            .width(
-
-                if (compact) {
-                    105.dp
-                } else {
-                    115.dp
-                }
-            )
+            .width(if (compact) 105.dp else 115.dp)
             .fillMaxHeight()
-            .border(
-
-                width = 2.dp,
-
-                color = Yellow
-            )
+            .border(width = 2.dp, color = activeColor)
             .background(Panel)
-            .padding(
-
-                horizontal = 7.dp,
-
-                vertical = 4.dp
-            ),
-
-        verticalArrangement =
-            Arrangement.SpaceEvenly
+            .padding(horizontal = 7.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.SpaceEvenly
     ) {
-
-        StatusRow(
-            label = "STATUS",
-            value = "ACTIVE",
-            compact = compact
-        )
-
-
-        StatusRow(
-            label = "POWER",
-            value = "$batteryLevel%",
-            compact = compact
-        )
-
-
-        StatusRow(
-            label = "TIME",
-            value = currentTime,
-            compact = compact
-        )
+        StatusRow(label = "STATUS", value = "ACTIVE", compact = compact, activeColor = activeColor)
+        StatusRow(label = "POWER", value = "$batteryLevel%", compact = compact, activeColor = activeColor)
+        StatusRow(label = "TIME", value = currentTime, compact = compact, activeColor = activeColor)
     }
 }
-
-
-/* ============================================================
-   STATUS ROW
-============================================================ */
 
 @Composable
 private fun StatusRow(
-
     label: String,
-
     value: String,
-
-    compact: Boolean
+    compact: Boolean,
+    activeColor: Color
 ) {
-
     Row(
-
         modifier = Modifier.fillMaxWidth(),
-
-        horizontalArrangement =
-            Arrangement.SpaceBetween,
-
-        verticalAlignment =
-            Alignment.CenterVertically
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-
         Text(
-
             text = label,
-
-            color = Yellow,
-
-            fontSize = if (compact) {
-                5.5.sp
-            } else {
-                6.5.sp
-            },
-
+            color = activeColor,
+            fontSize = if (compact) 5.5.sp else 6.5.sp,
             letterSpacing = 0.8.sp,
-
-            style = TextStyle(
-                platformStyle = PlatformTextStyle(
-                    includeFontPadding = false
-                )
-            )
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
         )
-
 
         Text(
-
             text = value,
-
-            color = Yellow,
-
-            fontSize = if (compact) {
-                5.5.sp
-            } else {
-                6.5.sp
-            },
-
-            fontWeight =
-                FontWeight.Bold,
-
+            color = activeColor,
+            fontSize = if (compact) 5.5.sp else 6.5.sp,
+            fontWeight = FontWeight.Bold,
             letterSpacing = 0.7.sp,
-
-            textAlign =
-                TextAlign.End,
-
-            style = TextStyle(
-                platformStyle = PlatformTextStyle(
-                    includeFontPadding = false
-                )
-            )
+            textAlign = TextAlign.End,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
         )
     }
 }
 
-
 /* ============================================================
-   BATTERY
+   BATTERY & TIME HELPERS
 ============================================================ */
 
-private fun readBatteryLevel(
-
-    context: Context
-
-): Int {
-
-    val batteryIntent = context.registerReceiver(
-
-        null,
-
-        IntentFilter(
-            Intent.ACTION_BATTERY_CHANGED
-        )
-    )
-
-
-    if (batteryIntent == null) {
-        return 0
-    }
-
-
-    val level = batteryIntent.getIntExtra(
-
-        BatteryManager.EXTRA_LEVEL,
-
-        -1
-    )
-
-
-    val scale = batteryIntent.getIntExtra(
-
-        BatteryManager.EXTRA_SCALE,
-
-        -1
-    )
-
-
-    if (level < 0 || scale <= 0) {
-        return 0
-    }
-
-
-    return (
-            level * 100
-            ) / scale
+private fun readBatteryLevel(context: Context): Int {
+    val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return 0
+    val level = batteryIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = batteryIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+    return if (level < 0 || scale <= 0) 0 else (level * 100) / scale
 }
 
+private fun getCurrentTime(): String = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss"))
 
 /* ============================================================
-   TIME
-============================================================ */
-
-private fun getCurrentTime(): String {
-
-    return LocalTime
-        .now()
-        .format(
-
-            DateTimeFormatter.ofPattern(
-                "HH:mm:ss"
-            )
-        )
-}
-
-
-/* ============================================================
-   BACKGROUND EFFECTS
+   BACKGROUND EFFECTS & CORNER BRACKETS
 ============================================================ */
 
 @Composable
 private fun HudBackgroundEffects() {
-
-    Canvas(
-
-        modifier = Modifier.fillMaxSize()
-    ) {
-
-        val spacing =
-            4.dp.toPx()
-
-
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val spacing = 4.dp.toPx()
         var y = 0f
-
-
         while (y < size.height) {
-
             drawLine(
-
-                color = Color.White.copy(
-                    alpha = 0.018f
-                ),
-
-                start = Offset(
-                    0f,
-                    y
-                ),
-
-                end = Offset(
-                    size.width,
-                    y
-                ),
-
-                strokeWidth =
-                    1.dp.toPx()
+                color = Color.White.copy(alpha = 0.018f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.dp.toPx()
             )
-
-
             y += spacing
         }
 
-
         drawRect(
-
             brush = Brush.radialGradient(
-
-                colors = listOf(
-
-                    Color.Transparent,
-
-                    Color.Black.copy(
-                        alpha = 0.58f
-                    )
-                ),
-
-                center = Offset(
-
-                    size.width / 2f,
-
-                    size.height / 2f
-                ),
-
-                radius =
-                    size.maxDimension * 0.72f
+                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.58f)),
+                center = Offset(size.width / 2f, size.height / 2f),
+                radius = size.maxDimension * 0.72f
             )
         )
     }
 }
 
-
-/* ============================================================
-   CORNER BRACKETS
-============================================================ */
-
 @Composable
-private fun HudCornerBrackets() {
+private fun HudCornerBrackets(activeColor: Color) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val bracketWidth = 28.dp.toPx()
+        val bracketHeight = 28.dp.toPx()
+        val thickness = 3.dp.toPx()
+        val left = 7.dp.toPx()
+        val right = size.width - 7.dp.toPx()
+        val top = 7.dp.toPx()
+        val bottom = size.height - 7.dp.toPx()
 
-    Canvas(
+        // Top Left
+        drawLine(color = activeColor, start = Offset(left, top), end = Offset(left + bracketWidth, top), strokeWidth = thickness)
+        drawLine(color = activeColor, start = Offset(left, top), end = Offset(left, top + bracketHeight), strokeWidth = thickness)
 
-        modifier = Modifier.fillMaxSize()
-    ) {
+        // Top Right
+        drawLine(color = activeColor, start = Offset(right, top), end = Offset(right - bracketWidth, top), strokeWidth = thickness)
+        drawLine(color = activeColor, start = Offset(right, top), end = Offset(right, top + bracketHeight), strokeWidth = thickness)
 
-        val bracketWidth =
-            28.dp.toPx()
+        // Bottom Left
+        drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left + bracketWidth, bottom), strokeWidth = thickness)
+        drawLine(color = activeColor, start = Offset(left, bottom), end = Offset(left, bottom - bracketHeight), strokeWidth = thickness)
 
-        val bracketHeight =
-            28.dp.toPx()
-
-        val thickness =
-            3.dp.toPx()
-
-        val left =
-            7.dp.toPx()
-
-        val right =
-            size.width - 7.dp.toPx()
-
-        val top =
-            7.dp.toPx()
-
-        val bottom =
-            size.height - 7.dp.toPx()
-
-
-        /*
-         * TOP LEFT
-         */
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                left,
-                top
-            ),
-
-            end = Offset(
-                left + bracketWidth,
-                top
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                left,
-                top
-            ),
-
-            end = Offset(
-                left,
-                top + bracketHeight
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        /*
-         * TOP RIGHT
-         */
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                right,
-                top
-            ),
-
-            end = Offset(
-                right - bracketWidth,
-                top
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                right,
-                top
-            ),
-
-            end = Offset(
-                right,
-                top + bracketHeight
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        /*
-         * BOTTOM LEFT
-         */
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                left,
-                bottom
-            ),
-
-            end = Offset(
-                left + bracketWidth,
-                bottom
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                left,
-                bottom
-            ),
-
-            end = Offset(
-                left,
-                bottom - bracketHeight
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        /*
-         * BOTTOM RIGHT
-         */
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                right,
-                bottom
-            ),
-
-            end = Offset(
-                right - bracketWidth,
-                bottom
-            ),
-
-            strokeWidth = thickness
-        )
-
-
-        drawLine(
-
-            color = Yellow,
-
-            start = Offset(
-                right,
-                bottom
-            ),
-
-            end = Offset(
-                right,
-                bottom - bracketHeight
-            ),
-
-            strokeWidth = thickness
-        )
+        // Bottom Right
+        drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right - bracketWidth, bottom), strokeWidth = thickness)
+        drawLine(color = activeColor, start = Offset(right, bottom), end = Offset(right, bottom - bracketHeight), strokeWidth = thickness)
     }
 }
